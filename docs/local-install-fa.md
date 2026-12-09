@@ -1,0 +1,58 @@
+# نصب آزمایشی ورود مشترک و HPR روی Ubuntu 24.04
+
+این نصب‌کننده یک نمونهٔ محلی Keycloak، PostgreSQL و OAuth2 Proxy را با
+imageهای قفل‌شده به digest اجرا می‌کند. Keycloak و OAuth2 Proxy روی
+loopback قرار می‌گیرند. Nginx گواهی Let’s Encrypt را با HTTP-01 می‌گیرد.
+رکوردهای DNS باید به میزبان برسند و TCP 80 و 443 باید قابل دسترسی باشند.
+اگر دامنه از قبل virtual host دارد، نصب‌کننده برای جلوگیری از تداخل
+متوقف می‌شود. از یک میزبان آزمایشی جدا استفاده کنید.
+
+## نصب از checkout بازبینی‌شده
+
+با نسخهٔ مشخص شاخهٔ پیش‌نمایش، از ریشهٔ مخزن اجرا کنید. به‌جای ایمیل‌های
+نمونه، ایمیل مدیریت گواهی و ایمیل حساب اولیه را وارد کنید.
+
+```bash
+sudo bash install.sh x.30na.top acme@example.org operator@example.org
+```
+
+برای افزودن HPR، ابتدا [نسخهٔ systemd HPR](https://github.com/sina1991/hpr/blob/75380241c43f89e8acb715bccd5a4bb55e707a82/docs/install-ubuntu-fa.md)
+را اجرا کنید. بعد همان دستور را با همان ایمیل‌ها و گزینهٔ `--hpr` تکرار
+کنید. نصب‌کننده سلامت HPR را روی `127.0.0.1:18080` بررسی می‌کند.
+
+```bash
+sudo bash install.sh x.30na.top acme@example.org operator@example.org --hpr
+```
+
+## ورود و بررسی
+
+1. در مرورگر به `https://x.30na.top/projects/` بروید.
+2. روی میزبان، با `sudo less /etc/30na-login/local/initial-account`
+   نام کاربری و گذرواژهٔ موقت را به‌صورت خصوصی ببینید. در اولین ورود
+   Keycloak تغییر گذرواژه را درخواست می‌کند.
+3. کارت HPR را انتخاب کنید. صفحهٔ قیمت باید با همان نشست باز شود.
+4. بدون کوکی، پاسخ API باید `401` باشد.
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://x.30na.top/hpr/api/v1/price
+sudo docker compose --project-name 30na-login --project-directory /etc/30na-login/local ps
+```
+
+حساب اولیه و داده‌ها با اجرای مجدد حفظ می‌شوند. restart کانتینرها با
+Docker انجام می‌شود. آزمون واقعی مرورگر و reboot روی Ubuntu جدا هنوز
+باید ثبت شود. این مسیر برای HPR از client مشترک درگاه استفاده می‌کند.
+اتصال برنامه‌های دارای نقش با client و نگاشت مستقل در این نسخه پیاده نشده است.
+
+## توقف و بازگشت
+
+لینک این سایت را غیرفعال کنید و کانتینرها را بدون حذف volume متوقف کنید.
+
+```bash
+sudo unlink /etc/nginx/sites-enabled/30na-login-local
+sudo nginx -t && sudo systemctl reload nginx
+sudo docker compose --project-name 30na-login --project-directory /etc/30na-login/local stop
+```
+
+برای پشتیبان‌گیری، پایگاه PostgreSQL، فایل‌های محافظت‌شدهٔ
+`/etc/30na-login/local` و فهرست SQLite در `/var/lib/30na-login` را
+حفظ کنید. از `docker compose down -v` برای توقف عادی استفاده نکنید.

@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Run from a reviewed login checkout on the target Ubuntu host.
+set -Eeuo pipefail
+umask 077
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+[[ $# == 3 || ($# == 4 && $4 == --hpr) ]] ||
+    fail 'Usage: sudo bash install.sh DOMAIN ACME_EMAIL OPERATOR_EMAIL [--hpr]'
+[[ $EUID == 0 ]] || fail 'Run as root.'
+. /etc/os-release
+[[ $ID == ubuntu && $VERSION_ID == 24.04 && -d /run/systemd/system ]] ||
+    fail 'Ubuntu 24.04 with systemd is required.'
+domain=$1
+acme_email=$2
+operator=$3
+hpr=${4:-}
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+cd "$source_dir"
+python3 - "$domain" "$acme_email" "$operator" <<'PY'
+import sys
+from bootstrap import email_address
+from gateway import hostname
+hostname(sys.argv[1])
+email_address(sys.argv[2])
+email_address(sys.argv[3])
+PY
+
+exec 9>/run/lock/30na-login-install.lock
+flock 9
+private=/etc/30na-login/local
+state=/var/lib/30na-login
+db="$state/projects.sqlite3"
+site=/etc/nginx/sites-available/30na-login-local
+enabled=/etc/nginx/sites-enabled/30na-login-local
+if [[ -d $private ]]; then
+    printf 'domain=%s\noperator=%s\n' "$domain" "$operator" |
+        cmp --silent - "$private/installation" || fail 'Existing installation has different settings.'
+fi
+if [[ $hpr == --hpr ]]; then
+    curl -fsS --max-time 5 http://127.0.0.1:18080/health |
+        python3 -c 'import json,sys; assert json.load(sys.stdin)["service"] == "hpr-gold-data"' ||
+        fail 'Start the local HPR service before registering it.'
+fi
+
+apt-get update
+apt-get install -y nginx certbot docker.io docker-compose-v2 curl ca-certificates
+systemctl enable --now docker nginx
+nginx -t
+if [[ ! -e $enabled ]]; then
+    [[ ! -e $site && ! -L $site ]] || fail 'The login site already exists. Review it before retrying.'
+    nginx -T 2>/dev/null | python3 -c '
+import re,sys
+domain=sys.argv[1]
+for names in re.findall(r"(?m)^\s*server_name\s+([^;]+);", sys.stdin.read()):
+    if domain in names.split():
+        sys.exit("The domain already has an Nginx server block.")
+' "$domain"
+fi
+
+install -d -m 0700 /etc/30na-login
+if [[ ! -d $private ]]; then
+    staging=$(mktemp -d /etc/30na-login/bootstrap.XXXXXXXX)
+    trap 'rm -rf -- "$staging"' EXIT
+    python3 bootstrap.py --directory "$staging/config" --domain "$domain" --operator "$operator"
+    install -m 0600 deployment/compose.yaml "$staging/config/compose.yaml"
+    mv "$staging/config" "$private"
+fi
+compose=(docker compose --project-name 30na-login --project-directory "$private" --file "$private/compose.yaml")
+if [[ -f $private/ready ]]; then
+    docker volume inspect 30na-login_postgres >/dev/null ||
+        fail 'The existing Keycloak database volume is missing.'
+fi
+
+install -d -m 0711 "$state"
+install -d -m 0755 "$state/acme" "$state/web"
+python3 registry.py --db "$db" init
+[[ ! -L $enabled || $(readlink "$enabled") == "$site" ]] || fail 'Unexpected existing Nginx site link.'
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"; if [[ -n ${staging:-} ]]; then rm -rf -- "$staging"; fi' EXIT
+cat >"$work/http.conf" <<NGINX
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $domain;
+    location ^~ /.well-known/acme-challenge/ { root $state/acme; }
+    location / { return 308 https://$domain\$request_uri; }
+}
+NGINX
+apply_site() {
+    local config=$1
+    if [[ -e $site ]]; then cp -- "$site" "$work/previous.conf"; else rm -f -- "$work/previous.conf"; fi
+    install -m 0644 "$config" "$site"
+    ln -sfn "$site" "$enabled"
+    if ! nginx -t || ! systemctl reload nginx; then
+        if [[ -f $work/previous.conf ]]; then
+            install -m 0644 "$work/previous.conf" "$site"
+        else
+            rm -f -- "$enabled" "$site"
+        fi
+        nginx -t && systemctl reload nginx
+        fail 'Nginx change failed and was rolled back.'
+    fi
+}
+if [[ ! -e $enabled ]]; then apply_site "$work/http.conf"; fi
+certbot certonly --non-interactive --agree-tos --email "$acme_email" --webroot \
+    --webroot-path "$state/acme" --cert-name "$domain" --domain "$domain" --keep-until-expiring
+
+"${compose[@]}" up -d db keycloak
+issuer_path=/id/realms/30na/.well-known/openid-configuration
+ready=0
+for attempt in {1..90}; do
+    if curl -fsS --max-time 2 -H "X-Forwarded-Proto: https" "http://127.0.0.1:4181$issuer_path" >/dev/null 2>&1; then
+        ready=1
+        break
+    fi
+    sleep 2
+done
+[[ $ready == 1 ]] || fail 'Keycloak did not become ready.'
+
+if [[ $hpr == --hpr ]]; then
+    python3 registry.py --db "$db" register hpr HPR "https://$domain/hpr/"
+fi
+python3 gateway.py --db "$db" --domain "$domain" --local-issuer --output "$work/rendered"
+for page in "$work/rendered/"*.html; do
+    install -m 0644 "$page" "$state/web/${page##*/}.new"
+    mv -fT "$state/web/${page##*/}.new" "$state/web/${page##*/}"
+done
+cat "$work/http.conf" "$work/rendered/nginx.conf" >"$work/final.conf"
+apply_site "$work/final.conf"
+
+curl -fsS --max-time 15 "https://$domain$issuer_path" |
+    python3 -c 'import json,sys; assert json.load(sys.stdin)["issuer"] == sys.argv[1]' \
+        "https://$domain/id/realms/30na" || fail 'Public issuer validation failed.'
+"${compose[@]}" up -d oauth2-proxy
+status=
+for attempt in {1..30}; do
+    status=$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' \
+        "https://$domain/projects/" 2>/dev/null || :)
+    [[ $status == 302 ]] && break
+    sleep 1
+done
+[[ $status == 302 ]] || fail 'Unauthenticated portal check failed.'
+if [[ $hpr == --hpr ]]; then
+    status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "https://$domain/hpr/api/v1/price")
+    [[ $status == 401 ]] || fail 'Unauthenticated HPR API check failed.'
+fi
+install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+cat > /etc/letsencrypt/renewal-hooks/deploy/30na-login-nginx <<'HOOK'
+#!/bin/sh
+set -eu
+nginx -t
+systemctl reload nginx
+HOOK
+chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/30na-login-nginx
+systemctl enable --now certbot.timer
+touch "$private/ready"
+printf 'Portal: https://%s/projects/\nInitial operator credentials: %s/initial-account\n' "$domain" "$private"

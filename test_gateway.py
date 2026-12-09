@@ -48,3 +48,9 @@ class GatewayTests(unittest.TestCase):
             self.assertIn("auth_request /oauth2/auth;", block)
             self.assertIn('proxy_set_header Cookie "";', block)
         self.assertIn("proxy_pass http://127.0.0.1:8766/;", routes)
+
+    def test_test_project_has_an_independent_authenticated_prefix(self):
+        from gateway import HPRTEST_ROUTES
+        self.assertEqual(HPRTEST_ROUTES.count("auth_request /oauth2/auth;"), 2)
+        self.assertEqual(HPRTEST_ROUTES.count("proxy_pass http://127.0.0.1:8767/;"), 2)
+        self.assertIn('proxy_set_header X-HPR-Operator "";', HPRTEST_ROUTES)

@@ -144,6 +144,30 @@ def research_routes():
     )
 
 
+HPRTEST_ROUTES = """
+    location = /hprtest { return 308 /hprtest/; }
+    location = /hprtest/ {
+        auth_request /oauth2/auth;
+        error_page 401 =302 /login/;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header X-HPR-Operator "";
+        proxy_pass http://127.0.0.1:8767/;
+        add_header Cache-Control "no-store" always;
+    }
+    location ^~ /hprtest/ {
+        auth_request /oauth2/auth;
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header X-HPR-Operator "";
+        proxy_pass http://127.0.0.1:8767/;
+        add_header Cache-Control "no-store" always;
+    }
+"""
+
+
 KEYCLOAK_ROUTES = """
     location ^~ /id/realms/30na/ {
         proxy_pass http://127.0.0.1:4181;
@@ -170,6 +194,10 @@ def main():
     hpr_routes = HPR_ROUTES if hpr else ""
     if args.research:
         hpr_routes = research_routes() + HPR_ROUTES[HPR_ROUTES.index("    location ^~ /hpr/api"):]
+
+    test_url = f"https://{args.domain}/hprtest/"
+    if any(project_id == "hprtest" and url == test_url for project_id, _, url in projects):
+        hpr_routes += HPRTEST_ROUTES
 
     args.output.mkdir()
     (args.output / "projects.html").write_text(render_portal((title, url) for _, title, url in projects), encoding="utf-8")

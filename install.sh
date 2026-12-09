@@ -21,9 +21,9 @@ case "$#" in
         operator=$3
         hpr=${4:-}
         ;;
-    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research]' ;;
+    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research|--hprtest]' ;;
 esac
-[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research ]] || fail 'Unknown installation option.'
+[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research || $hpr == --hprtest ]] || fail 'Unknown installation option.'
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$source_dir"
 python3 - "$domain" "$acme_email" "$operator" <<'PY'
@@ -47,7 +47,14 @@ if [[ -d $private ]]; then
     printf 'domain=%s\noperator=%s\n' "$domain" "$operator" |
         cmp --silent - "$private/installation" || fail 'Existing installation has different settings.'
 fi
-if [[ -n $hpr ]]; then
+if [[ $hpr == --hprtest ]]; then
+    [[ -f $private/ready && -f $private/hpr-research ]] ||
+        fail 'An existing shared login with HPR Research is required.'
+    curl -fsS --max-time 5 http://127.0.0.1:8767/research/status |
+        python3 -c 'import json,sys; assert "count" in json.load(sys.stdin)' ||
+        fail 'Start HPR test on 127.0.0.1:8767 first.'
+fi
+if [[ -n $hpr && $hpr != --hprtest ]]; then
     curl -fsS --max-time 5 http://127.0.0.1:18080/health |
         python3 -c 'import json,sys; assert json.load(sys.stdin)["service"] == "hpr-gold-data"' ||
         fail 'Start the local HPR service before registering it.'
@@ -139,7 +146,9 @@ for attempt in {1..90}; do
 done
 [[ $ready == 1 ]] || fail 'Keycloak did not become ready.'
 
-if [[ -n $hpr ]]; then
+if [[ $hpr == --hprtest ]]; then
+    python3 registry.py --db "$db" register hprtest HPR-Test "https://$domain/hprtest/"
+elif [[ -n $hpr ]]; then
     python3 registry.py --db "$db" register hpr HPR "https://$domain/hpr/"
 fi
 python3 gateway.py "${research[@]}" --db "$db" --domain "$domain" --local-issuer --output "$work/rendered"
@@ -162,9 +171,15 @@ for attempt in {1..30}; do
     sleep 1
 done
 [[ $status == 302 ]] || fail 'Unauthenticated portal check failed.'
-if [[ -n $hpr ]]; then
+if [[ -n $hpr && $hpr != --hprtest ]]; then
     status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "https://$domain/hpr/api/v1/price")
     [[ $status == 401 ]] || fail 'Unauthenticated HPR API check failed.'
+fi
+if [[ $hpr == --hprtest ]]; then
+    status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "https://$domain/hprtest/")
+    [[ $status == 302 ]] || fail 'Unauthenticated HPR test page check failed.'
+    status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "https://$domain/hprtest/research/status")
+    [[ $status == 401 ]] || fail 'Unauthenticated HPR test API check failed.'
 fi
 install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
 cat > /etc/letsencrypt/renewal-hooks/deploy/30na-login-nginx <<'HOOK'

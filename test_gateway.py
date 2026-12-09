@@ -39,3 +39,12 @@ class GatewayTests(unittest.TestCase):
         self.assertIn("&lt;b&gt;HPR&lt;/b&gt;", page)
         self.assertIn("&quot;", page)
         self.assertNotIn("javascript:", page)
+
+    def test_research_routes_require_auth_for_pages_assets_and_api(self):
+        from gateway import research_routes
+        routes = research_routes()
+        for path in ("/hpr/", "/research/", "/watch", "/watch/"):
+            block = routes.split(f" {path} {{", 1)[1].split("}", 1)[0]
+            self.assertIn("auth_request /oauth2/auth;", block)
+            self.assertIn('proxy_set_header Cookie "";', block)
+        self.assertIn("proxy_pass http://127.0.0.1:8766/;", routes)

@@ -117,6 +117,33 @@ HPR_ROUTES = """
 """
 
 
+RESEARCH_LOCATION = """
+    location MODIFIER PATH {
+        auth_request /oauth2/auth;
+        LOGIN_REDIRECT
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_pass http://127.0.0.1:8766UPSTREAM_PATH;
+        add_header Cache-Control "no-store" always;
+    }
+"""
+
+
+def research_routes():
+    locations = (
+        ("=", "/hpr/", "/", "error_page 401 =302 /login/;"),
+        ("^~", "/research/", "", ""),
+        ("=", "/watch", "", "error_page 401 =302 /login/;"),
+        ("^~", "/watch/", "", ""),
+    )
+    return "".join(
+        RESEARCH_LOCATION.replace("MODIFIER", modifier).replace("UPSTREAM_PATH", upstream)
+        .replace("PATH", path).replace("LOGIN_REDIRECT", redirect)
+        for modifier, path, upstream, redirect in locations
+    )
+
+
 KEYCLOAK_ROUTES = """
     location ^~ /id/realms/30na/ {
         proxy_pass http://127.0.0.1:4181;
@@ -133,14 +160,21 @@ def main():
     parser.add_argument("--db", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--local-issuer", action="store_true")
+    parser.add_argument("--research", action="store_true")
     args = parser.parse_args()
     projects = catalog(args.db)
     hpr_url = f"https://{args.domain}/hpr/"
     hpr = any(project_id == "hpr" and url == hpr_url for project_id, _, url in projects)
+    if args.research and not hpr:
+        parser.error("--research requires a registered HPR project")
+    hpr_routes = HPR_ROUTES if hpr else ""
+    if args.research:
+        hpr_routes = research_routes() + HPR_ROUTES[HPR_ROUTES.index("    location ^~ /hpr/api"):]
+
     args.output.mkdir()
     (args.output / "projects.html").write_text(render_portal((title, url) for _, title, url in projects), encoding="utf-8")
     (args.output / "nginx.conf").write_text(
-        render_nginx(args.domain, HPR_ROUTES if hpr else "", args.local_issuer), encoding="utf-8"
+        render_nginx(args.domain, hpr_routes, args.local_issuer), encoding="utf-8"
     )
     if hpr:
         page = Path(__file__).with_name("hpr.html")

@@ -21,9 +21,9 @@ case "$#" in
         operator=$3
         hpr=${4:-}
         ;;
-    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr]' ;;
+    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research]' ;;
 esac
-[[ -z $hpr || $hpr == --hpr ]] || fail 'Unknown installation option.'
+[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research ]] || fail 'Unknown installation option.'
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$source_dir"
 python3 - "$domain" "$acme_email" "$operator" <<'PY'
@@ -47,10 +47,18 @@ if [[ -d $private ]]; then
     printf 'domain=%s\noperator=%s\n' "$domain" "$operator" |
         cmp --silent - "$private/installation" || fail 'Existing installation has different settings.'
 fi
-if [[ $hpr == --hpr ]]; then
+if [[ -n $hpr ]]; then
     curl -fsS --max-time 5 http://127.0.0.1:18080/health |
         python3 -c 'import json,sys; assert json.load(sys.stdin)["service"] == "hpr-gold-data"' ||
         fail 'Start the local HPR service before registering it.'
+fi
+
+research=()
+if [[ $hpr == --hpr-research || -f $private/hpr-research ]]; then
+    curl -fsS --max-time 5 http://127.0.0.1:8766/research/status |
+        python3 -c 'import json,sys; assert "count" in json.load(sys.stdin)' ||
+        fail 'Start the HPR research dashboard on 127.0.0.1:8766 first.'
+    research=(--research)
 fi
 
 apt-get update
@@ -131,10 +139,10 @@ for attempt in {1..90}; do
 done
 [[ $ready == 1 ]] || fail 'Keycloak did not become ready.'
 
-if [[ $hpr == --hpr ]]; then
+if [[ -n $hpr ]]; then
     python3 registry.py --db "$db" register hpr HPR "https://$domain/hpr/"
 fi
-python3 gateway.py --db "$db" --domain "$domain" --local-issuer --output "$work/rendered"
+python3 gateway.py "${research[@]}" --db "$db" --domain "$domain" --local-issuer --output "$work/rendered"
 for page in "$work/rendered/"*.html; do
     install -m 0644 "$page" "$state/web/${page##*/}.new"
     mv -fT "$state/web/${page##*/}.new" "$state/web/${page##*/}"
@@ -154,7 +162,7 @@ for attempt in {1..30}; do
     sleep 1
 done
 [[ $status == 302 ]] || fail 'Unauthenticated portal check failed.'
-if [[ $hpr == --hpr ]]; then
+if [[ -n $hpr ]]; then
     status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "https://$domain/hpr/api/v1/price")
     [[ $status == 401 ]] || fail 'Unauthenticated HPR API check failed.'
 fi
@@ -167,5 +175,6 @@ systemctl reload nginx
 HOOK
 chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/30na-login-nginx
 systemctl enable --now certbot.timer
+if [[ $hpr == --hpr-research ]]; then touch "$private/hpr-research"; fi
 touch "$private/ready"
 printf 'Portal: https://%s/projects/\nInitial operator credentials: %s/initial-account\n' "$domain" "$private"

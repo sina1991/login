@@ -62,7 +62,7 @@ server {{
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header Forwarded "";
     proxy_set_header X-Forwarded-Uri $request_uri;
-    proxy_set_header Authorization "";
+
 
     location = /oauth2/auth {{
         internal;

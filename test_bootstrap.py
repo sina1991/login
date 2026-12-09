@@ -31,3 +31,11 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("location ^~ /id/resources/", config)
         self.assertNotIn("/id/admin/", config)
         self.assertNotIn("/id/realms/master/", config)
+
+    def test_identity_provider_inherits_headers_without_dropping_authorization(self):
+        config = render_nginx("x.example.com", "", local_issuer=True)
+        server_headers = config.split("    location", 1)[0]
+        self.assertIn("proxy_set_header X-Forwarded-Proto https;", server_headers)
+        self.assertNotIn("proxy_set_header Authorization", server_headers)
+        keycloak_route = config.split("location ^~ /id/realms/30na/", 1)[1].split("}", 1)[0]
+        self.assertNotIn("proxy_set_header", keycloak_route)

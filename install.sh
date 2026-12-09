@@ -4,16 +4,26 @@ set -Eeuo pipefail
 umask 077
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-[[ $# == 3 || ($# == 4 && $4 == --hpr) ]] ||
-    fail 'Usage: sudo bash install.sh DOMAIN ACME_EMAIL OPERATOR_EMAIL [--hpr]'
 [[ $EUID == 0 ]] || fail 'Run as root.'
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 && -d /run/systemd/system ]] ||
     fail 'Ubuntu 24.04 with systemd is required.'
-domain=$1
-acme_email=$2
-operator=$3
-hpr=${4:-}
+case "$#" in
+    1|2)
+        domain=$1
+        acme_email=
+        operator="operator@$domain"
+        hpr=${2:-}
+        ;;
+    3|4)
+        domain=$1
+        acme_email=$2
+        operator=$3
+        hpr=${4:-}
+        ;;
+    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr]' ;;
+esac
+[[ -z $hpr || $hpr == --hpr ]] || fail 'Unknown installation option.'
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$source_dir"
 python3 - "$domain" "$acme_email" "$operator" <<'PY'
@@ -21,7 +31,8 @@ import sys
 from bootstrap import email_address
 from gateway import hostname
 hostname(sys.argv[1])
-email_address(sys.argv[2])
+if sys.argv[2]:
+    email_address(sys.argv[2])
 email_address(sys.argv[3])
 PY
 
@@ -103,7 +114,9 @@ apply_site() {
     fi
 }
 if [[ ! -e $enabled ]]; then apply_site "$work/http.conf"; fi
-certbot certonly --non-interactive --agree-tos --email "$acme_email" --webroot \
+acme_contact=(--register-unsafely-without-email)
+if [[ -n $acme_email ]]; then acme_contact=(--email "$acme_email"); fi
+certbot certonly --non-interactive --agree-tos "${acme_contact[@]}" --webroot \
     --webroot-path "$state/acme" --cert-name "$domain" --domain "$domain" --keep-until-expiring
 
 "${compose[@]}" up -d db keycloak

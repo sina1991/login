@@ -1,0 +1,18 @@
+[Unit]
+Description=30nA OpenID Connect gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=true
+EnvironmentFile=/etc/30na-login/oauth2-proxy.env
+ExecStart=/usr/local/bin/oauth2-proxy --http-address=127.0.0.1:4180 --provider=oidc --upstream=static://202 --reverse-proxy=true --code-challenge-method=S256 --cookie-name=__Host-30na_session --cookie-secure=true --cookie-httponly=true --cookie-samesite=lax --cookie-expire=1h --cookie-path=/ --skip-provider-button=true --request-logging=false --auth-logging=false
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

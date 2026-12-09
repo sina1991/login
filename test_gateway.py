@@ -1,0 +1,41 @@
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from gateway import HPR_ROUTES, render_nginx, render_portal
+
+
+class GatewayTests(unittest.TestCase):
+    def test_hpr_is_absent_until_registered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / "projects.sqlite3"
+            domain = "example.com"
+
+            def run(script, *args):
+                subprocess.run([sys.executable, script, *args], check=True)
+
+            run("registry.py", "--db", str(db), "init")
+            run("gateway.py", "--db", str(db), "--domain", domain, "--output", str(root / "empty"))
+            self.assertFalse((root / "empty/hpr.html").exists())
+            self.assertNotIn("/hpr/", (root / "empty/nginx.conf").read_text())
+            run("registry.py", "--db", str(db), "register", "hpr", "HPR", f"https://{domain}/hpr/")
+            run("gateway.py", "--db", str(db), "--domain", domain, "--output", str(root / "active"))
+            self.assertTrue((root / "active/hpr.html").is_file())
+            self.assertIn(f"https://{domain}/hpr/", (root / "active/projects.html").read_text())
+
+    def test_generated_ingress_checks_auth_before_proxying(self):
+        config = render_nginx("example.com", HPR_ROUTES)
+        self.assertEqual(config.count("auth_request /oauth2/auth;"), 3)
+        self.assertIn("proxy_pass http://127.0.0.1:18080/api/v1/;", config)
+        self.assertIn('proxy_set_header Cookie "";', config)
+        self.assertIn("internal;", config)
+
+    def test_portal_escapes_catalog_and_drops_other_schemes(self):
+        page = render_portal([("<b>HPR</b>", 'https://example.com/"'),
+                              ("unsafe", "javascript:alert(1)")])
+        self.assertIn("&lt;b&gt;HPR&lt;/b&gt;", page)
+        self.assertIn("&quot;", page)
+        self.assertNotIn("javascript:", page)

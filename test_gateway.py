@@ -54,3 +54,23 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(HPRTEST_ROUTES.count("auth_request /oauth2/auth;"), 2)
         self.assertEqual(HPRTEST_ROUTES.count("proxy_pass http://127.0.0.1:8767/;"), 2)
         self.assertIn('proxy_set_header X-HPR-Operator "";', HPRTEST_ROUTES)
+
+    def test_gateway_registers_three_independent_research_projects(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            db = root / 'projects.sqlite3'
+            domain = 'example.com'
+            subprocess.run([sys.executable, 'registry.py', '--db', str(db), 'init'], check=True)
+            for project in ('hpr', 'hprtest', 'hpr-eurousd'):
+                subprocess.run([sys.executable, 'registry.py', '--db', str(db), 'register',
+                                project, project, f'https://{domain}/{project}/'], check=True)
+            out = root / 'rendered'
+            subprocess.run([sys.executable, 'gateway.py', '--db', str(db), '--domain', domain,
+                            '--research', '--output', str(out)], check=True)
+            portal = (out / 'projects.html').read_text()
+            config = (out / 'nginx.conf').read_text()
+            for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768)):
+                self.assertIn(f'https://{domain}/{project}/', portal)
+                block = config.split(f'location = /{project}/ {{', 1)[1].split('}', 1)[0]
+                self.assertIn('auth_request /oauth2/auth;', block)
+                self.assertIn(f'proxy_pass http://127.0.0.1:{port}/;', block)

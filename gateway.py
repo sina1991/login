@@ -195,9 +195,10 @@ def main():
     if args.research:
         hpr_routes = research_routes() + HPR_ROUTES[HPR_ROUTES.index("    location ^~ /hpr/api"):]
 
-    test_url = f"https://{args.domain}/hprtest/"
-    if any(project_id == "hprtest" and url == test_url for project_id, _, url in projects):
-        hpr_routes += HPRTEST_ROUTES
+    registered = {(project_id, url) for project_id, _, url in projects}
+    for project_id, port in (("hprtest", "8767"), ("hpr-eurousd", "8768")):
+        if (project_id, f"https://{args.domain}/{project_id}/") in registered:
+            hpr_routes += HPRTEST_ROUTES.replace("hprtest", project_id).replace("8767", port)
 
     args.output.mkdir()
     (args.output / "projects.html").write_text(render_portal((title, url) for _, title, url in projects), encoding="utf-8")

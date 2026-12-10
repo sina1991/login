@@ -68,6 +68,9 @@ class GatewayTests(unittest.TestCase):
             subprocess.run([sys.executable, 'gateway.py', '--db', str(db), '--domain', domain,
                             '--research', '--output', str(out)], check=True)
             portal = (out / 'projects.html').read_text()
+            titles = ('HPR - Gold/USD', 'HPR - Euro/USD', 'HPR Test')
+            positions = [portal.index(title) for title in titles]
+            self.assertEqual(positions, sorted(positions))
             config = (out / 'nginx.conf').read_text()
             for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768)):
                 self.assertIn(f'https://{domain}/{project}/', portal)

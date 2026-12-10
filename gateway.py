@@ -27,6 +27,21 @@ def catalog(path):
         return db.execute("SELECT project_id, title, url FROM projects ORDER BY project_id").fetchall()
 
 
+PROJECT_TITLES = {
+    "hpr": "HPR - Gold/USD",
+    "hpr-eurousd": "HPR - Euro/USD",
+    "hprtest": "HPR Test",
+}
+
+
+def portal_projects(projects):
+    by_id = {project_id: (title, url) for project_id, title, url in projects}
+    ordered = [project_id for project_id in PROJECT_TITLES if project_id in by_id]
+    ordered.extend(project_id for project_id in by_id if project_id not in PROJECT_TITLES)
+    return [(PROJECT_TITLES.get(project_id, by_id[project_id][0]), by_id[project_id][1])
+            for project_id in ordered]
+
+
 def render_portal(projects):
     links = "".join(
         f'<li><a href="{escape(url, quote=True)}">{escape(title)}</a></li>'
@@ -201,7 +216,7 @@ def main():
             hpr_routes += HPRTEST_ROUTES.replace("hprtest", project_id).replace("8767", port)
 
     args.output.mkdir()
-    (args.output / "projects.html").write_text(render_portal((title, url) for _, title, url in projects), encoding="utf-8")
+    (args.output / "projects.html").write_text(render_portal(portal_projects(projects)), encoding="utf-8")
     (args.output / "nginx.conf").write_text(
         render_nginx(args.domain, hpr_routes, args.local_issuer), encoding="utf-8"
     )

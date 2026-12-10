@@ -89,6 +89,8 @@ server {{
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header Authorization "";
+        proxy_set_header X-HPR-User "";
+        proxy_set_header X-Auth-Request-User "";
     }}
 
     location = /oauth2/start {{ proxy_pass http://127.0.0.1:4180; }}
@@ -139,6 +141,7 @@ RESEARCH_LOCATION = """
         proxy_set_header Host 127.0.0.1;
         proxy_set_header Authorization "";
         proxy_set_header Cookie "";
+        proxy_set_header X-HPR-User "";
         proxy_pass http://127.0.0.1:8766UPSTREAM_PATH;
         add_header Cache-Control "no-store" always;
     }
@@ -167,6 +170,7 @@ HPRTEST_ROUTES = """
         proxy_set_header Host 127.0.0.1;
         proxy_set_header Authorization "";
         proxy_set_header Cookie "";
+        proxy_set_header X-HPR-User "";
         proxy_set_header X-HPR-Operator "";
         proxy_pass http://127.0.0.1:8767/;
         add_header Cache-Control "no-store" always;
@@ -176,8 +180,24 @@ HPRTEST_ROUTES = """
         proxy_set_header Host 127.0.0.1;
         proxy_set_header Authorization "";
         proxy_set_header Cookie "";
+        proxy_set_header X-HPR-User "";
         proxy_set_header X-HPR-Operator "";
         proxy_pass http://127.0.0.1:8767/;
+        add_header Cache-Control "no-store" always;
+    }
+"""
+
+
+HPRTEST_PREFERENCES_ROUTE = """
+    location = /hprtest/research/chart-preferences {
+        auth_request /oauth2/auth;
+        auth_request_set $hprtest_account $upstream_http_x_auth_request_user;
+        proxy_set_header X-HPR-User $hprtest_account;
+        proxy_set_header X-HPR-Operator "";
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_pass http://127.0.0.1:8767/research/chart-preferences;
         add_header Cache-Control "no-store" always;
     }
 """
@@ -214,6 +234,8 @@ def main():
     for project_id, port in (("hprtest", "8767"), ("hpr-eurousd", "8768")):
         if (project_id, f"https://{args.domain}/{project_id}/") in registered:
             hpr_routes += HPRTEST_ROUTES.replace("hprtest", project_id).replace("8767", port)
+            if project_id == "hprtest":
+                hpr_routes += HPRTEST_PREFERENCES_ROUTE
 
     args.output.mkdir()
     (args.output / "projects.html").write_text(render_portal(portal_projects(projects)), encoding="utf-8")

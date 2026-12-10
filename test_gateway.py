@@ -77,3 +77,11 @@ class GatewayTests(unittest.TestCase):
                 block = config.split(f'location = /{project}/ {{', 1)[1].split('}', 1)[0]
                 self.assertIn('auth_request /oauth2/auth;', block)
                 self.assertIn(f'proxy_pass http://127.0.0.1:{port}/;', block)
+
+    def test_hprtest_preferences_use_only_the_authenticated_subject(self):
+        from gateway import HPRTEST_PREFERENCES_ROUTE, HPRTEST_ROUTES
+        self.assertIn('auth_request /oauth2/auth;', HPRTEST_PREFERENCES_ROUTE)
+        self.assertIn('auth_request_set $hprtest_account $upstream_http_x_auth_request_user;', HPRTEST_PREFERENCES_ROUTE)
+        self.assertIn('proxy_set_header X-HPR-User $hprtest_account;', HPRTEST_PREFERENCES_ROUTE)
+        self.assertIn('proxy_pass http://127.0.0.1:8767/research/chart-preferences;', HPRTEST_PREFERENCES_ROUTE)
+        self.assertEqual(HPRTEST_ROUTES.count('proxy_set_header X-HPR-User "";'), 2)

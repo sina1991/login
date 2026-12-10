@@ -45,6 +45,7 @@ def provision(directory, domain, operator):
         "OAUTH2_PROXY_REDIRECT_URL": f"{origin}/oauth2/callback",
         "OAUTH2_PROXY_EMAIL_DOMAINS": operator.split("@")[1].lower(),
         "OAUTH2_PROXY_SCOPE": "openid profile email",
+        "OAUTH2_PROXY_SET_XAUTHREQUEST": "true",
     })
     realm = {
         "realm": "30na", "enabled": True, "sslRequired": "all",

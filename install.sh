@@ -167,6 +167,29 @@ apply_site "$work/final.conf"
 curl -fsS --max-time 15 "https://$domain$issuer_path" |
     python3 -c 'import json,sys; assert json.load(sys.stdin)["issuer"] == sys.argv[1]' \
         "https://$domain/id/realms/30na" || fail 'Public issuer validation failed.'
+# Preserve the existing proxy secrets and enable the verified account response header.
+python3 - "$private/proxy.env" <<'PROXY_ENV'
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+import sys
+
+path = Path(sys.argv[1])
+setting = "OAUTH2_PROXY_SET_XAUTHREQUEST=true"
+original = path.read_text()
+lines = [line for line in original.splitlines()
+         if line.split("=", 1)[0].strip() != "OAUTH2_PROXY_SET_XAUTHREQUEST"]
+updated = "\n".join([*lines, setting]) + "\n"
+if updated != original:
+    staged = None
+    try:
+        with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+            staged = Path(handle.name)
+            handle.write(updated)
+        staged.replace(path)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+PROXY_ENV
 "${compose[@]}" up -d oauth2-proxy
 status=
 for attempt in {1..30}; do
@@ -185,6 +208,11 @@ if [[ -n $extra_project ]]; then
     [[ $status == 302 ]] || fail 'Unauthenticated research project page check failed.'
     status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "https://$domain/$extra_project/research/status")
     [[ $status == 401 ]] || fail 'Unauthenticated research project API check failed.'
+fi
+if [[ $extra_project == hprtest ]]; then
+    status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' \
+        -H 'X-HPR-User: untrusted' "https://$domain/hprtest/research/chart-preferences")
+    [[ $status == 401 ]] || fail 'Unauthenticated HPR Test chart preferences check failed.'
 fi
 install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
 cat > /etc/letsencrypt/renewal-hooks/deploy/30na-login-nginx <<'HOOK'

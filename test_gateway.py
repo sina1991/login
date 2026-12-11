@@ -78,6 +78,20 @@ class GatewayTests(unittest.TestCase):
                 self.assertIn('auth_request /oauth2/auth;', block)
                 self.assertIn(f'proxy_pass http://127.0.0.1:{port}/;', block)
 
+    def test_strategy_guide_is_next_to_the_registered_local_test_project(self):
+        from gateway import portal_projects
+        domain = "example.com"
+        hprtest = ("hprtest", "HPR Test", "https://example.com/hprtest/")
+        other = ("other", "Other", "https://example.com/other/")
+        links = portal_projects([other, hprtest], domain)
+        self.assertEqual(links, [
+            ("HPR Test", hprtest[2]),
+            ("راهنمای کندلی HPR", hprtest[2] + "research/strategy-guides"),
+            ("Other", other[2]),
+        ])
+        self.assertEqual(len(portal_projects([other], domain)), 1)
+        self.assertEqual(len(portal_projects([hprtest], "unrelated.example")), 1)
+
     def test_research_routes_use_only_the_authenticated_subject(self):
         from gateway import HPRTEST_ROUTES, research_routes
         for routes, count in ((HPRTEST_ROUTES, 2), (research_routes(), 4)):

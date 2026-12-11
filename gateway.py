@@ -34,12 +34,18 @@ PROJECT_TITLES = {
 }
 
 
-def portal_projects(projects):
+def portal_projects(projects, domain):
     by_id = {project_id: (title, url) for project_id, title, url in projects}
     ordered = [project_id for project_id in PROJECT_TITLES if project_id in by_id]
     ordered.extend(project_id for project_id in by_id if project_id not in PROJECT_TITLES)
-    return [(PROJECT_TITLES.get(project_id, by_id[project_id][0]), by_id[project_id][1])
-            for project_id in ordered]
+    links = []
+    hprtest_url = f"https://{domain}/hprtest/"
+    for project_id in ordered:
+        title, url = by_id[project_id]
+        links.append((PROJECT_TITLES.get(project_id, title), url))
+        if project_id == "hprtest" and url == hprtest_url:
+            links.append(("راهنمای کندلی HPR", hprtest_url + "research/strategy-guides"))
+    return links
 
 
 def render_portal(projects):
@@ -225,7 +231,7 @@ def main():
             hpr_routes += HPRTEST_ROUTES.replace("hprtest", project_id).replace("8767", port)
 
     args.output.mkdir()
-    (args.output / "projects.html").write_text(render_portal(portal_projects(projects)), encoding="utf-8")
+    (args.output / "projects.html").write_text(render_portal(portal_projects(projects, args.domain)), encoding="utf-8")
     (args.output / "nginx.conf").write_text(
         render_nginx(args.domain, hpr_routes, args.local_issuer), encoding="utf-8"
     )

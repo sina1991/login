@@ -50,10 +50,26 @@ def portal_projects(projects, domain):
 
 
 def render_portal(projects):
-    links = "".join(
-        f'<li><a href="{escape(url, quote=True)}">{escape(title)}</a></li>'
-        for title, url in projects if url.startswith("https://")
-    )
+    def item(title, url):
+        return f'<a href="{escape(url, quote=True)}">{escape(title)}</a>'
+
+    links = []
+    for title, url in projects:
+        if not url.startswith("https://"):
+            continue
+        if title == PROJECT_TITLES["hpr-historical-data"] and url.endswith("/hpr-historical-data/"):
+            stages = (
+                ("Historical Data · دریافت داده", ""),
+                ("Optimization · اجرای ترکیب‌ها", "historical/optimization"),
+                ("Advanced Scenario Selection · رتبه‌بندی و OOS", "historical/workflow/advanced"),
+                ("Final Validation · آزمون مستقل", "historical/workflow/final"),
+                ("Reports · گزارش و خروجی", "historical/workflow/reports"),
+            )
+            children = "".join(f"<li>{item(label, url + path)}</li>" for label, path in stages)
+            links.append(f"<li>{item(title, url)}<ol>{children}</ol></li>")
+        else:
+            links.append(f"<li>{item(title, url)}</li>")
+    links = "".join(links)
     return (
         '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'

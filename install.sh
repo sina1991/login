@@ -21,9 +21,9 @@ case "$#" in
         operator=$3
         hpr=${4:-}
         ;;
-    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research|--hprtest|--hpr-eurousd]' ;;
+    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research|--hprtest|--hpr-eurousd|--hpr-historical-data]' ;;
 esac
-[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research || $hpr == --hprtest || $hpr == --hpr-eurousd ]] || fail 'Unknown installation option.'
+[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research || $hpr == --hprtest || $hpr == --hpr-eurousd || $hpr == --hpr-historical-data ]] || fail 'Unknown installation option.'
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$source_dir"
 python3 - "$domain" "$acme_email" "$operator" <<'PY'
@@ -51,6 +51,7 @@ extra_project=
 case "$hpr" in
     --hprtest) extra_project=hprtest; extra_title=HPR-Test; extra_port=8767 ;;
     --hpr-eurousd) extra_project=hpr-eurousd; extra_title='HPR EUR/USD'; extra_port=8768 ;;
+    --hpr-historical-data) extra_project=hpr-historical-data; extra_title='HPR Historical Data'; extra_port=8769 ;;
 esac
 if [[ -n $extra_project ]]; then
     [[ -f $private/ready && -f $private/hpr-research ]] ||
@@ -209,9 +210,9 @@ if [[ -n $extra_project ]]; then
     status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "https://$domain/$extra_project/research/status")
     [[ $status == 401 ]] || fail 'Unauthenticated research project API check failed.'
 fi
-if [[ $extra_project == hprtest ]]; then
+if [[ $extra_project == hprtest || $extra_project == hpr-historical-data ]]; then
     status=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' \
-        -H 'X-HPR-User: untrusted' "https://$domain/hprtest/research/chart-preferences")
+        -H 'X-HPR-User: untrusted' "https://$domain/$extra_project/research/chart-preferences")
     [[ $status == 401 ]] || fail 'Unauthenticated HPR Test chart preferences check failed.'
 fi
 install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy

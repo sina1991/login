@@ -31,6 +31,7 @@ PROJECT_TITLES = {
     "hpr": "HPR - Gold/USD",
     "hpr-eurousd": "HPR - Euro/USD",
     "hprtest": "HPR Test",
+    "hpr-historical-data": "HPR Historical Data",
 }
 
 
@@ -226,9 +227,12 @@ def main():
         hpr_routes = research_routes() + HPR_ROUTES[HPR_ROUTES.index("    location ^~ /hpr/api"):]
 
     registered = {(project_id, url) for project_id, _, url in projects}
-    for project_id, port in (("hprtest", "8767"), ("hpr-eurousd", "8768")):
+    for project_id, port in (("hprtest", "8767"), ("hpr-eurousd", "8768"), ("hpr-historical-data", "8769")):
         if (project_id, f"https://{args.domain}/{project_id}/") in registered:
-            hpr_routes += HPRTEST_ROUTES.replace("hprtest", project_id).replace("8767", port)
+            routes = HPRTEST_ROUTES.replace("hprtest", project_id).replace("8767", port)
+            if project_id == "hpr-historical-data":
+                routes = routes.replace("        proxy_pass http://127.0.0.1:8769/;", "        client_max_body_size 16m;\n        proxy_read_timeout 600s;\n        proxy_pass http://127.0.0.1:8769/;")
+            hpr_routes += routes
 
     args.output.mkdir()
     (args.output / "projects.html").write_text(render_portal(portal_projects(projects, args.domain)), encoding="utf-8")

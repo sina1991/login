@@ -4,6 +4,7 @@ from html import escape
 from pathlib import Path
 import re
 import subprocess
+import time
 from tempfile import NamedTemporaryFile
 
 from gateway import HPRTEST_ROUTES, hostname
@@ -58,6 +59,19 @@ def check_status(url, expected, *options):
         raise RuntimeError(f"Unexpected HTTP status {status} for {url}, expected {expected}.")
 
 
+def check_reloaded_routes(url, options):
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            check_status(url, "302", *options)
+            check_status(url + "paper-chain/result", "401", *options)
+            return
+        except (RuntimeError, subprocess.CalledProcessError):
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.5)
+
+
 def register(domain, site, portal, registry):
     url = f"https://{domain}/{PROJECT}/"
     original_config = site.read_bytes()
@@ -76,8 +90,7 @@ def register(domain, site, portal, registry):
             atomic_write(site, updated_config)
             subprocess.run(["nginx", "-t"], check=True)
             subprocess.run(["systemctl", "reload", "nginx"], check=True)
-        check_status(url, "302", *local_tls)
-        check_status(url + "paper-chain/result", "401", *local_tls)
+        check_reloaded_routes(url, local_tls)
         if changed_portal:
             atomic_write(portal, updated_portal)
         subprocess.run(["python3", str(Path(__file__).with_name("registry.py")), "--db",

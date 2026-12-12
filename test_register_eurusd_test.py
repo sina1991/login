@@ -1,7 +1,8 @@
 from unittest import TestCase
+from unittest.mock import patch
 
 from gateway import render_nginx
-from register_eurusd_test import add_link, add_route
+from register_eurusd_test import add_link, add_route, check_reloaded_routes
 
 
 class RegisterEurusdTest(TestCase):
@@ -21,3 +22,12 @@ class RegisterEurusdTest(TestCase):
         self.assertIn(portal.removesuffix("</ul>"), new_portal)
         self.assertIn(url, new_portal)
         self.assertEqual(add_link(new_portal, url), new_portal)
+
+    @patch("register_eurusd_test.time.sleep")
+    @patch("register_eurusd_test.check_status")
+    def test_waits_until_nginx_serves_new_routes(self, status, sleep):
+        status.side_effect = [RuntimeError("old worker returned 404"), None, None]
+        url = "https://example.com/hpr-eurusd-test/"
+        check_reloaded_routes(url, ())
+        sleep.assert_called_once_with(0.5)
+        status.assert_called_with(url + "paper-chain/result", "401")

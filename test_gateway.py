@@ -71,6 +71,14 @@ class GatewayTests(unittest.TestCase):
             titles = ('HPR - Gold/USD', 'HPR - Euro/USD', 'HPR Test', 'HPR Historical Data')
             positions = [portal.index(title) for title in titles]
             self.assertEqual(positions, sorted(positions))
+            route = f"https://{domain}/hpr-historical-data/research-pipeline/"
+            stages = ("historical_data", "strategy_configuration", "backtest_quality",
+                      "optimization", "scenario_selection", "oos", "robustness",
+                      "final_validation", "forward_paper", "final_report")
+            self.assertIn(f'href="{route}"', portal)
+            links = [portal.index(f'href="{route}stages/{stage}"') for stage in stages]
+            self.assertEqual(links, sorted(links))
+            self.assertEqual(portal.count(route + "stages/"), len(stages))
             config = (out / 'nginx.conf').read_text()
             for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768), ('hpr-historical-data', 8769)):
                 self.assertIn(f'https://{domain}/{project}/', portal)

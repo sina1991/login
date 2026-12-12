@@ -49,6 +49,21 @@ def portal_projects(projects, domain):
     return links
 
 
+# Ordered to match HPR Research Pipeline stage IDs.
+HPR_PIPELINE_STAGES = (
+    ("historical_data", "Historical Data"),
+    ("strategy_configuration", "Strategy Configuration"),
+    ("backtest_quality", "Backtest Quality & Execution"),
+    ("optimization", "Optimization"),
+    ("scenario_selection", "Advanced Scenario Selection"),
+    ("oos", "Out-of-Sample"),
+    ("robustness", "Robustness"),
+    ("final_validation", "Final Validation"),
+    ("forward_paper", "Forward / Paper"),
+    ("final_report", "Final Report"),
+)
+
+
 def render_portal(projects):
     def item(title, url):
         return f'<a href="{escape(url, quote=True)}">{escape(title)}</a>'
@@ -58,15 +73,16 @@ def render_portal(projects):
         if not url.startswith("https://"):
             continue
         if title == PROJECT_TITLES["hpr-historical-data"] and url.endswith("/hpr-historical-data/"):
-            stages = (
-                ("Historical Data · دریافت داده", ""),
-                ("Optimization · اجرای ترکیب‌ها", "historical/optimization"),
-                ("Advanced Scenario Selection · رتبه‌بندی و OOS", "historical/workflow/advanced"),
-                ("Final Validation · آزمون مستقل", "historical/workflow/final"),
-                ("Reports · گزارش و خروجی", "historical/workflow/reports"),
+            pipeline = url + "research-pipeline/"
+            children = "".join(
+                f"<li>{item(label, pipeline + 'stages/' + stage)}</li>"
+                for stage, label in HPR_PIPELINE_STAGES
             )
-            children = "".join(f"<li>{item(label, url + path)}</li>" for label, path in stages)
-            links.append(f"<li>{item(title, url)}<ol>{children}</ol></li>")
+            links.append(
+                f"<li>{item(title, url)}"
+                f"<p>{item('HPR Research Pipeline', pipeline)}</p>"
+                f'<ol aria-label="Research Pipeline">{children}</ol></li>'
+            )
         else:
             links.append(f"<li>{item(title, url)}</li>")
     links = "".join(links)

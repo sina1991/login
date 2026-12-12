@@ -99,3 +99,19 @@ sudo nginx -t && sudo systemctl reload nginx
 HPR، ثبت پروژه‌ها و حساب‌های ارائه‌دهنده باقی می‌مانند.
 
 مسیر نصب محلی Keycloak و HTTPS در راهنمای بالا آمده است. اتصال Hybrid و Mansur با client مستقل و آزمون پذیرش روی Ubuntu تمیز هنوز تکمیل نشده‌اند.
+
+### Research Pipeline در صفحهٔ Projects
+
+کارت **HPR Historical Data** لینک مستقیم ده داشبورد پژوهش را به ترتیب
+مرحله ۲ تا ۱۱ نشان می‌دهد. برای درگاه موجود که مسیر
+`/hpr-historical-data/` را ثبت کرده، از checkout همین شاخه اجرا کنید.
+
+```bash
+sudo bash scripts/refresh-hpr-projects.sh
+```
+
+این فرمان صفحهٔ ثابت Projects را اتمیک به‌روز می‌کند و مسیر نسخهٔ پشتیبان
+خصوصی را چاپ می‌کند. در صورت بازگشت، نسخهٔ پشتیبان را با mode 0644 از
+طریق فایل موقت در همان پوشه به `/var/lib/30na-login/web/projects.html`
+برگردانید. مراحل به‌روزرسانی سرویس HPR و آزمون نشست در
+مستند مرحله ۱۲ مخزن HPR آمده‌اند.

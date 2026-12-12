@@ -220,7 +220,7 @@ def main():
         hpr_routes = research_routes() + HPR_ROUTES[HPR_ROUTES.index("    location ^~ /hpr/api"):]
 
     registered = {(project_id, url) for project_id, _, url in projects}
-    for project_id, port in (("hprtest", "8767"), ("hpr-eurousd", "8768")):
+    for project_id, port in (("hprtest", "8767"), ("hpr-eurousd", "8768"), ("hpr-eurusd-test", "8769")):
         if (project_id, f"https://{args.domain}/{project_id}/") in registered:
             hpr_routes += HPRTEST_ROUTES.replace("hprtest", project_id).replace("8767", port)
 

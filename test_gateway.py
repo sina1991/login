@@ -61,7 +61,7 @@ class GatewayTests(unittest.TestCase):
             db = root / 'projects.sqlite3'
             domain = 'example.com'
             subprocess.run([sys.executable, 'registry.py', '--db', str(db), 'init'], check=True)
-            for project in ('hpr', 'hprtest', 'hpr-eurousd'):
+            for project in ('hpr', 'hprtest', 'hpr-eurousd', 'hpr-eurusd-test'):
                 subprocess.run([sys.executable, 'registry.py', '--db', str(db), 'register',
                                 project, project, f'https://{domain}/{project}/'], check=True)
             out = root / 'rendered'
@@ -72,7 +72,7 @@ class GatewayTests(unittest.TestCase):
             positions = [portal.index(title) for title in titles]
             self.assertEqual(positions, sorted(positions))
             config = (out / 'nginx.conf').read_text()
-            for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768)):
+            for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768), ('hpr-eurusd-test', 8769)):
                 self.assertIn(f'https://{domain}/{project}/', portal)
                 block = config.split(f'location = /{project}/ {{', 1)[1].split('}', 1)[0]
                 self.assertIn('auth_request /oauth2/auth;', block)

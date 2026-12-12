@@ -21,9 +21,9 @@ case "$#" in
         operator=$3
         hpr=${4:-}
         ;;
-    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research|--hprtest|--hpr-eurousd]' ;;
+    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research|--hprtest|--hpr-eurousd|--hpr-eurusd-test]' ;;
 esac
-[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research || $hpr == --hprtest || $hpr == --hpr-eurousd ]] || fail 'Unknown installation option.'
+[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research || $hpr == --hprtest || $hpr == --hpr-eurousd || $hpr == --hpr-eurusd-test ]] || fail 'Unknown installation option.'
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$source_dir"
 python3 - "$domain" "$acme_email" "$operator" <<'PY'
@@ -51,6 +51,7 @@ extra_project=
 case "$hpr" in
     --hprtest) extra_project=hprtest; extra_title=HPR-Test; extra_port=8767 ;;
     --hpr-eurousd) extra_project=hpr-eurousd; extra_title='HPR EUR/USD'; extra_port=8768 ;;
+    --hpr-eurusd-test) extra_project=hpr-eurusd-test; extra_title="HPR Test EURUSD"; extra_port=8769 ;;
 esac
 if [[ -n $extra_project ]]; then
     [[ -f $private/ready && -f $private/hpr-research ]] ||

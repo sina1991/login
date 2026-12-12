@@ -72,7 +72,7 @@ class GatewayTests(unittest.TestCase):
             positions = [portal.index(title) for title in titles]
             self.assertEqual(positions, sorted(positions))
             config = (out / 'nginx.conf').read_text()
-            for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768), ('hpr-eurusd-test', 8769)):
+            for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768), ('hpr-eurusd-test', 8779)):
                 self.assertIn(f'https://{domain}/{project}/', portal)
                 block = config.split(f'location = /{project}/ {{', 1)[1].split('}', 1)[0]
                 self.assertIn('auth_request /oauth2/auth;', block)

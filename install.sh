@@ -47,11 +47,16 @@ if [[ -d $private ]]; then
     printf 'domain=%s\noperator=%s\n' "$domain" "$operator" |
         cmp --silent - "$private/installation" || fail 'Existing installation has different settings.'
 fi
+if [[ $hpr == --hpr-eurusd-test ]]; then
+    [[ -f $private/ready && -f $site && -L $enabled && $(readlink "$enabled") == "$site" ]] ||
+        fail 'An existing shared login gateway is required.'
+    python3 register_eurusd_test.py "$domain" "$site" "$state/web/projects.html" "$db"
+    exit 0
+fi
 extra_project=
 case "$hpr" in
     --hprtest) extra_project=hprtest; extra_title=HPR-Test; extra_port=8767 ;;
     --hpr-eurousd) extra_project=hpr-eurousd; extra_title='HPR EUR/USD'; extra_port=8768 ;;
-    --hpr-eurusd-test) extra_project=hpr-eurusd-test; extra_title="HPR Test EURUSD"; extra_port=8769 ;;
 esac
 if [[ -n $extra_project ]]; then
     [[ -f $private/ready && -f $private/hpr-research ]] ||

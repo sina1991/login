@@ -20,6 +20,15 @@ class GatewayTests(unittest.TestCase):
             run("registry.py", "--db", str(db), "init")
             run("gateway.py", "--db", str(db), "--domain", domain, "--output", str(root / "empty"))
             self.assertFalse((root / "empty/hpr.html").exists())
+            self.assertNotIn("/linux-mt5/", (root / "empty/nginx.conf").read_text())
+            run("registry.py", "--db", str(db), "register", "linux-mt5", "Linux-MT5", f"https://{domain}/linux-mt5/")
+            run("gateway.py", "--db", str(db), "--domain", domain, "--output", str(root / "mt5"))
+            route = (root / "mt5/nginx.conf").read_text().split("location ^~ /linux-mt5/ {")[1]
+            for directive in ("auth_request /oauth2/auth;", "proxy_pass_request_headers off;",
+                              "limit_except GET { deny all; }", "X-MT5-Subject $mt5_subject;",
+                              "http://unix:/run/linux-mt5-dashboard.sock:/;"):
+                self.assertIn(directive, route)
+            self.assertIn("Linux-MT5", (root / "mt5/projects.html").read_text())
             self.assertNotIn("/hpr/", (root / "empty/nginx.conf").read_text())
             run("registry.py", "--db", str(db), "register", "hpr", "HPR", f"https://{domain}/hpr/")
             run("gateway.py", "--db", str(db), "--domain", domain, "--output", str(root / "active"))
@@ -61,7 +70,7 @@ class GatewayTests(unittest.TestCase):
             db = root / 'projects.sqlite3'
             domain = 'example.com'
             subprocess.run([sys.executable, 'registry.py', '--db', str(db), 'init'], check=True)
-            for project in ('hpr', 'hprtest', 'hpr-eurousd', 'hpr-historical-data'):
+            for project in ('hpr', 'hprtest', 'hpr-eurousd', 'hpr-historical-data', 'hpr-eurusd-test'):
                 subprocess.run([sys.executable, 'registry.py', '--db', str(db), 'register',
                                 project, project, f'https://{domain}/{project}/'], check=True)
             out = root / 'rendered'
@@ -80,7 +89,7 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(links, sorted(links))
             self.assertEqual(portal.count(route + "stages/"), len(stages))
             config = (out / 'nginx.conf').read_text()
-            for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768), ('hpr-historical-data', 8769)):
+            for project, port in (('hpr', 8766), ('hprtest', 8767), ('hpr-eurousd', 8768), ('hpr-historical-data', 8769), ('hpr-eurusd-test', 8779)):
                 self.assertIn(f'https://{domain}/{project}/', portal)
                 block = config.split(f'location = /{project}/ {{', 1)[1].split('}', 1)[0]
                 self.assertIn('auth_request /oauth2/auth;', block)

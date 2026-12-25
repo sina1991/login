@@ -1,0 +1,11 @@
+[Unit]
+Description=30nA private dashboard gateway socket
+
+[Socket]
+ListenStream=/run/linux-mt5-dashboard.sock
+SocketUser=www-data
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

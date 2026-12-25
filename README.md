@@ -1,5 +1,6 @@
 # ورود مشترک 30nA
 
+[راهنمای اتصال Linux-MT5](docs/linux-mt5.md) · شاخه یکپارچه develop/linux-mt5
 ## نصب آزمایشی ارائه‌دهندهٔ محلی
 
 [راهنمای نصب Keycloak، HTTPS و HPR روی Ubuntu](docs/local-install-fa.md) را ببینید.

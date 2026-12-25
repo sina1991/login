@@ -241,6 +241,23 @@ KEYCLOAK_ROUTES = """
 """
 
 
+MT5_ROUTES = """
+    location = /linux-mt5 { return 308 /linux-mt5/; }
+    location ^~ /linux-mt5/ {
+        auth_request /oauth2/auth;
+        error_page 401 =302 /login/;
+        auth_request_set $mt5_subject $upstream_http_x_auth_request_user;
+        limit_except GET { deny all; }
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host localhost;
+        proxy_set_header X-MT5-Subject $mt5_subject;
+        proxy_pass http://unix:/run/linux-mt5-dashboard.sock:/;
+    }
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--domain", required=True, type=hostname)
@@ -259,13 +276,15 @@ def main():
         hpr_routes = research_routes() + HPR_ROUTES[HPR_ROUTES.index("    location ^~ /hpr/api"):]
 
     registered = {(project_id, url) for project_id, _, url in projects}
-    for project_id, port in (("hprtest", "8767"), ("hpr-eurousd", "8768"), ("hpr-historical-data", "8769")):
+    for project_id, port in (("hprtest", "8767"), ("hpr-eurousd", "8768"), ("hpr-historical-data", "8769"), ("hpr-eurusd-test", "8779")):
         if (project_id, f"https://{args.domain}/{project_id}/") in registered:
             routes = HPRTEST_ROUTES.replace("hprtest", project_id).replace("8767", port)
             if project_id == "hpr-historical-data":
                 routes = routes.replace("        proxy_pass http://127.0.0.1:8769/;", "        client_max_body_size 16m;\n        proxy_read_timeout 600s;\n        proxy_pass http://127.0.0.1:8769/;")
             hpr_routes += routes
 
+    if ("linux-mt5", f"https://{args.domain}/linux-mt5/") in registered:
+        hpr_routes += MT5_ROUTES
     args.output.mkdir()
     (args.output / "projects.html").write_text(render_portal(portal_projects(projects, args.domain)), encoding="utf-8")
     (args.output / "nginx.conf").write_text(

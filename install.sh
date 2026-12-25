@@ -21,9 +21,9 @@ case "$#" in
         operator=$3
         hpr=${4:-}
         ;;
-    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research|--hprtest|--hpr-eurousd|--hpr-historical-data]' ;;
+    *) fail 'Usage: sudo bash install.sh DOMAIN [ACME_EMAIL OPERATOR_EMAIL] [--hpr|--hpr-research|--hprtest|--hpr-eurousd|--hpr-eurusd-test|--hpr-historical-data]' ;;
 esac
-[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research || $hpr == --hprtest || $hpr == --hpr-eurousd || $hpr == --hpr-historical-data ]] || fail 'Unknown installation option.'
+[[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research || $hpr == --hprtest || $hpr == --hpr-eurousd || $hpr == --hpr-eurusd-test || $hpr == --hpr-historical-data ]] || fail 'Unknown installation option.'
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$source_dir"
 python3 - "$domain" "$acme_email" "$operator" <<'PY'
@@ -46,6 +46,12 @@ enabled=/etc/nginx/sites-enabled/30na-login-local
 if [[ -d $private ]]; then
     printf 'domain=%s\noperator=%s\n' "$domain" "$operator" |
         cmp --silent - "$private/installation" || fail 'Existing installation has different settings.'
+fi
+if [[ $hpr == --hpr-eurusd-test ]]; then
+    [[ -f $private/ready && -f $site && -L $enabled && $(readlink "$enabled") == "$site" ]] ||
+        fail 'An existing shared login gateway is required.'
+    python3 register_eurusd_test.py "$domain" "$site" "$state/web/projects.html" "$db"
+    exit 0
 fi
 extra_project=
 case "$hpr" in

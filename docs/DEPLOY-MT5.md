@@ -23,13 +23,13 @@ systemctl list-unit-files 'hpr*' 'linux-mt5*' 'nginx*' 'docker*'
 
 ## 2. Linux-MT5 جدید
 
-فقط روی میزبان بدون نصب MT5. نامزد 2.3.0a1 با CI موفق؛ هنوز پذیرش عملیاتی ندارد. نصب، اجازه ارسال معامله نمی‌دهد.
+فقط روی میزبان بدون نصب MT5. نامزد اصلاح‌شده 2.3.0a1؛ قبل از نصب CI همان SHA را بررسی کنید. پذیرش عملیاتی کامل نیست. نصب، اجازه ارسال معامله نمی‌دهد.
 
 ```bash
 (
   set -euo pipefail
   if id linux-mt5 &>/dev/null || test -e /etc/linux-mt5; then exit 2; fi
-  sha=82dd67362cc56fb79a9b0434dc3600b06a441a77
+  sha=79a6afb18ae6e8a9b5091c05aa850db189e7cbd2
   f=$(mktemp)
   trap 'rm -f -- "$f"' EXIT
   curl -fsSL "https://raw.githubusercontent.com/sina1991/linux-mt5/$sha/install.sh" -o "$f"
@@ -38,7 +38,7 @@ systemctl list-unit-files 'hpr*' 'linux-mt5*' 'nginx*' 'docker*'
 )
 ```
 
-اگر MT5 قبلاً نصب شده، از coordinated deployment و شواهد مستقل طبق مستندات خود پروژه استفاده کنید؛ نصب خام انجام نشود.
+برای میزبان نیمه‌تمام دقیق 82dd673 که مالک خطای TERMINAL_BUSY را گزارش کرده، [راهنمای تکمیل بررسی نهایی](https://github.com/sina1991/linux-mt5/blob/79a6afb18ae6e8a9b5091c05aa850db189e7cbd2/docs/FRESH-FINAL-VERIFICATION.md) را اجرا کنید. نصب مجدد ممنوع است. اگر MT5 قبلاً نصب شده، از coordinated deployment و شواهد مستقل طبق مستندات خود پروژه استفاده کنید؛ نصب خام انجام نشود.
 
 ## 3. Login جداگانه، checkout دقیق
 

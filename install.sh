@@ -4,6 +4,7 @@ set -Eeuo pipefail
 umask 077
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
+progress() { printf '[%3d%%] %s\n' "$1" "$2"; }
 [[ $EUID == 0 ]] || fail 'Run as root.'
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 && -d /run/systemd/system ]] ||
@@ -26,6 +27,8 @@ esac
 [[ -z $hpr || $hpr == --hpr || $hpr == --hpr-research || $hpr == --hprtest || $hpr == --hpr-eurousd || $hpr == --hpr-eurusd-test || $hpr == --hpr-historical-data ]] || fail 'Unknown installation option.'
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$source_dir"
+source "$source_dir/scripts/wait-for-keycloak.sh"
+progress 0 "Checking host and configuration..."
 python3 - "$domain" "$acme_email" "$operator" <<'PY'
 import sys
 from bootstrap import email_address
@@ -80,6 +83,7 @@ if [[ $hpr == --hpr-research || -f $private/hpr-research ]]; then
     research=(--research)
 fi
 
+progress 10 "Installing Nginx, Certbot and Docker..."
 apt-get update
 apt-get install -y nginx certbot docker.io docker-compose-v2 curl ca-certificates
 systemctl enable --now docker nginx
@@ -95,6 +99,7 @@ for names in re.findall(r"(?m)^\s*server_name\s+([^;]+);", sys.stdin.read()):
 ' "$domain"
 fi
 
+progress 25 "Preparing protected configuration and database registry..."
 install -d -m 0700 /etc/30na-login
 if [[ ! -d $private ]]; then
     staging=$(mktemp -d /etc/30na-login/bootstrap.XXXXXXXX)
@@ -143,26 +148,27 @@ apply_site() {
 if [[ ! -e $enabled ]]; then apply_site "$work/http.conf"; fi
 acme_contact=(--register-unsafely-without-email)
 if [[ -n $acme_email ]]; then acme_contact=(--email "$acme_email"); fi
+progress 35 "Obtaining or reusing the HTTPS certificate..."
 certbot certonly --non-interactive --agree-tos "${acme_contact[@]}" --webroot \
     --webroot-path "$state/acme" --cert-name "$domain" --domain "$domain" --keep-until-expiring
 
+progress 45 "Starting PostgreSQL and Keycloak..."
 "${compose[@]}" up -d db keycloak
 issuer_path=/id/realms/30na/.well-known/openid-configuration
-ready=0
-for attempt in {1..90}; do
-    if curl -fsS --max-time 2 -H "X-Forwarded-Proto: https" "http://127.0.0.1:4181$issuer_path" >/dev/null 2>&1; then
-        ready=1
-        break
-    fi
-    sleep 2
-done
-[[ $ready == 1 ]] || fail 'Keycloak did not become ready.'
+progress 60 "Waiting for Keycloak realm (bounded cold-start wait)..."
+if ! wait_for_keycloak "$domain"; then
+    "${compose[@]}" ps >&2 || true
+    docker inspect --format 'State={{.State.Status}} OOM={{.State.OOMKilled}} Exit={{.State.ExitCode}} Restarts={{.RestartCount}}' 30na-login-keycloak-1 >&2 || true
+    fail 'Keycloak did not become ready; existing configuration and database were retained. Review container diagnostics before retrying.'
+fi
+
 
 if [[ -n $extra_project ]]; then
     python3 registry.py --db "$db" register "$extra_project" "$extra_title" "https://$domain/$extra_project/"
 elif [[ -n $hpr ]]; then
     python3 registry.py --db "$db" register hpr HPR "https://$domain/hpr/"
 fi
+progress 75 "Rendering the HTTPS gateway and project portal..."
 python3 gateway.py "${research[@]}" --db "$db" --domain "$domain" --local-issuer --output "$work/rendered"
 for page in "$work/rendered/"*.html; do
     install -m 0644 "$page" "$state/web/${page##*/}.new"
@@ -197,6 +203,7 @@ if updated != original:
         if staged is not None:
             staged.unlink(missing_ok=True)
 PROXY_ENV
+progress 85 "Starting OAuth2 Proxy..."
 "${compose[@]}" up -d oauth2-proxy
 status=
 for attempt in {1..30}; do
@@ -221,6 +228,7 @@ if [[ $extra_project == hprtest || $extra_project == hpr-historical-data ]]; the
         -H 'X-HPR-User: untrusted' "https://$domain/$extra_project/research/chart-preferences")
     [[ $status == 401 ]] || fail 'Unauthenticated HPR Test chart preferences check failed.'
 fi
+progress 95 "Enabling certificate renewal..."
 install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
 cat > /etc/letsencrypt/renewal-hooks/deploy/30na-login-nginx <<'HOOK'
 #!/bin/sh
@@ -232,4 +240,5 @@ chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/30na-login-nginx
 systemctl enable --now certbot.timer
 if [[ $hpr == --hpr-research ]]; then touch "$private/hpr-research"; fi
 touch "$private/ready"
+progress 100 "Shared Login installation verified"
 printf 'Portal: https://%s/projects/\nInitial operator credentials: %s/initial-account\n' "$domain" "$private"

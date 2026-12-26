@@ -1,5 +1,7 @@
 # ورود مشترک 30nA
 
+**Cold-start progress:** the installer displays milestones and bounded Keycloak realm readiness attempts. The exact issuer must match before the portal is published; on timeout the database and credentials are retained. See [Linux-MT5 deployment](docs/DEPLOY-MT5.md).
+
 [راهنمای اتصال Linux-MT5](docs/linux-mt5.md) · شاخه یکپارچه develop/linux-mt5
 ## نصب آزمایشی ارائه‌دهندهٔ محلی
 

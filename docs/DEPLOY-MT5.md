@@ -29,11 +29,11 @@ systemctl list-unit-files 'hpr*' 'linux-mt5*' 'nginx*' 'docker*'
 (
   set -euo pipefail
   if id linux-mt5 &>/dev/null || test -e /etc/linux-mt5; then exit 2; fi
-  sha=79a6afb18ae6e8a9b5091c05aa850db189e7cbd2
+  sha=146e49858f90c0a1f90ff5e36f2036c3a6748c83
   f=$(mktemp)
   trap 'rm -f -- "$f"' EXIT
   curl -fsSL "https://raw.githubusercontent.com/sina1991/linux-mt5/$sha/install.sh" -o "$f"
-  printf '%s  %s\n' 300d2e7417e8fd5f3841a8363834dce042fa546d75730e797f99489fbe2156bb "$f" | sha256sum -c -
+  printf '%s  %s\n' cc57441aa8aedd80665debccfaa7cb5fad91561040c975f0e229c5f7385033de "$f" | sha256sum -c -
   bash "$f" --fresh "$sha"
 )
 ```
@@ -74,6 +74,8 @@ SHA کامل Login از گزارش تحویل وارد شود. هیچ clone رو
   bash install.sh x.30na.top
 )
 ```
+
+در نصب خام، درصدهای مرحله‌ای و خروجی واقعی Certbot و Docker نمایش داده می‌شوند. پس از شروع کانتینرها، آزمون realm دقیق با issuer عمومی تا ۱۲۰ تلاش با فاصله ۵ ثانیه و timeout سه ثانیه برای هر درخواست انجام می‌شود (حداکثر حدود ۱۶ دقیقه). تغییر داده یا restart اجباری در این انتظار وجود ندارد. اگر timeout رخ دهد، وضعیت کانتینرها گزارش می‌شود و تنظیمات و volume حفظ می‌شوند. روی VPS مالک، نسخه قبلی پس از شروع Keycloak با timeout مواجه شد؛ در بررسی بعدی کانتینر running و OOM=false و Restart=0 بود ولی HTTP 000 بازگشت. علت قطعی هنوز معلوم نیست. اجرای دوباره روی نصب ناقص فقط پس از تطبیق دامنه/مالک/تنظیمات و بررسی نبود پروژه‌های دیگر انجام شود؛ volume و Credential حذف نشوند.
 
 رمز موقت در فایل root-only اولیه ذخیره می‌شود. در صفحه ورود تغییر رمز انجام شود. قبول شرایط ACME و اجرا مسئولیت مالک است. اگر Nginx یا دامنه قبلاً برای پروژه دیگری پیکربندی شده، مسیر A مجاز نیست.
 

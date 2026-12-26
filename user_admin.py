@@ -1,0 +1,98 @@
+"""Create an ordinary 30nA Keycloak user through the local admin API."""
+import argparse
+import getpass
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import stat
+import sys
+from urllib.parse import urlencode
+
+from bootstrap import email_address
+from gateway import hostname
+
+PRIVATE = Path("/etc/30na-login/local")
+
+
+def read_settings(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, encoding="utf-8") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            raise ValueError(f"Expected a private root-owned file: {path.name}")
+        return dict(line.rstrip("\n").split("=", 1) for line in stream if line.strip())
+
+
+def post(domain, path, body, content_type, token=None):
+    headers = {"Host": domain, "X-Forwarded-Proto": "https", "Content-Type": content_type}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    conn = http.client.HTTPConnection("127.0.0.1", 4181, timeout=15)
+    try:
+        conn.request("POST", path, body.encode(), headers)
+        response = conn.getresponse()
+        return response.status, response.read(65536)
+    finally:
+        conn.close()
+
+
+def create_user(domain, admin, email, password):
+    form = urlencode({"grant_type": "password", "client_id": "admin-cli",
+                      "username": admin["KC_BOOTSTRAP_ADMIN_USERNAME"],
+                      "password": admin["KC_BOOTSTRAP_ADMIN_PASSWORD"]})
+    status, body = post(domain, "/id/realms/master/protocol/openid-connect/token",
+                        form, "application/x-www-form-urlencoded")
+    if status != 200:
+        raise ValueError(f"Local Keycloak admin authentication failed (HTTP {status}).")
+    token = json.loads(body)["access_token"]
+    user = {"username": email, "email": email, "enabled": True, "emailVerified": True,
+            "credentials": [{"type": "password", "value": password, "temporary": True}],
+            "requiredActions": ["UPDATE_PASSWORD"]}
+    status, _ = post(domain, "/id/admin/realms/30na/users", json.dumps(user),
+                     "application/json", token)
+    if status == 409:
+        raise ValueError("A user with this email already exists.")
+    if status != 201:
+        raise ValueError(f"Local Keycloak user creation failed (HTTP {status}).")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, prog="mt5-login-adduser")
+    parser.add_argument("email", type=email_address)
+    parser.add_argument("--prompt-password", action="store_true", help="Enter a temporary password privately.")
+    args = parser.parse_args()
+    if os.geteuid() != 0 or not sys.stdin.isatty() or not sys.stdout.isatty():
+        parser.exit(2, "Run as root in a private interactive terminal.\n")
+    try:
+        if not (PRIVATE / "ready").is_file():
+            raise ValueError("Shared Login installation is incomplete.")
+        installation = read_settings(PRIVATE / "installation")
+        domain = hostname(installation["domain"])
+        allowed = read_settings(PRIVATE / "proxy.env")["OAUTH2_PROXY_EMAIL_DOMAINS"].lower()
+        if args.email.rsplit("@", 1)[1].lower() != allowed:
+            raise ValueError(f"This installation requires an email under {allowed}.")
+        if input(f"Confirm you verified ownership of {args.email} [y/N]: ").lower() != "y":
+            parser.exit(2, "Canceled.\n")
+        if args.prompt_password:
+            password = getpass.getpass("Temporary password: ")
+            if not password or password != getpass.getpass("Repeat temporary password: "):
+                raise ValueError("Passwords are empty or do not match.")
+        else:
+            password = secrets.token_urlsafe(27)
+        create_user(domain, read_settings(PRIVATE / "keycloak.env"), args.email, password)
+    except (OSError, KeyError, ValueError, http.client.HTTPException):
+        # Report controlled errors only. Never dump a server response or secret.
+        error = sys.exc_info()[1]
+        if type(error) is ValueError:
+            parser.exit(1, f"{error}\n")
+        parser.exit(1, "Could not create user. Check the local Keycloak service and administrator configuration.\n")
+    print(f"User created: {args.email}")
+    if not args.prompt_password:
+        print(f"Temporary password: {password}")
+    print(f"Sign in and change the temporary password at https://{domain}/projects/")
+
+
+if __name__ == "__main__":
+    main()

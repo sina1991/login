@@ -24,6 +24,9 @@ class Handler(BaseHTTPRequestHandler):
         if message:
             body += f"<p>{escape(message)}</p>"
         if form:
+            subject = self.headers.get("X-30NA-User-Subject", "")
+            if subject:
+                body += f"<p>شناسهٔ نشست مالک برای اتصال داشبورد: <code>{escape(subject)}</code></p>"
             body += (f'<form method="post" action="{PATH}">'
                      f'<input type="hidden" name="csrf" value="{TOKEN}">'
                      '<p><label>ایمیل <input type="email" name="email" required></label></p>'

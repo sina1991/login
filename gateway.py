@@ -100,12 +100,14 @@ USER_MANAGEMENT_ROUTE = """
         auth_request /oauth2/auth;
         error_page 401 =302 /login/;
         auth_request_set $login_owner_email $upstream_http_x_auth_request_email;
+        auth_request_set $login_user_subject $upstream_http_x_auth_request_user;
         client_max_body_size 4k;
         proxy_pass_request_headers off;
         proxy_set_header Host localhost;
         proxy_set_header Origin $http_origin;
         proxy_set_header Content-Type $content_type;
         proxy_set_header X-30NA-Owner-Email $login_owner_email;
+        proxy_set_header X-30NA-User-Subject $login_user_subject;
         proxy_pass http://unix:/run/30na-user-management.sock:;
     }
 """

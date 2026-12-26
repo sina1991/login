@@ -240,14 +240,14 @@ chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/30na-login-nginx
 systemctl enable --now certbot.timer
 if [[ $hpr == --hpr-research ]]; then touch "$private/hpr-research"; fi
 touch "$private/ready"
+flock -u 9
+exec 9>&-
 bash "$source_dir/scripts/install-admin-tools.sh"
 progress 100 "Shared Login installation verified"
 printf 'Portal: https://%s/projects/\nInitial operator credentials: %s/initial-account\n' "$domain" "$private"
 
 printf 'Add a user: sudo mt5-login-adduser EMAIL\n'
 printf 'Project slots: sudo mt5-login-slots\n'
-flock -u 9
-exec 9>&-
 if [[ -z $hpr && -t 0 && -t 1 ]]; then
     /usr/local/sbin/mt5-login-slots || echo "Shared Login is ready. Rerun mt5-login-slots after correcting the slot error."
 fi

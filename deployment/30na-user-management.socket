@@ -1,0 +1,11 @@
+[Unit]
+Description=30nA private user management socket
+
+[Socket]
+ListenStream=/run/30na-user-management.sock
+SocketUser=www-data
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

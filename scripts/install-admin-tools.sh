@@ -25,3 +25,5 @@ cat > "$wrapper" <<'WRAPPER'
 exec /usr/bin/python3 -EsB /usr/local/lib/30na-login/user_admin.py "$@"
 WRAPPER
 install -m 0755 -o root -g root "$wrapper" /usr/local/sbin/mt5-login-adduser
+
+bash "$src/scripts/install-user-slot.sh"

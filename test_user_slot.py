@@ -1,0 +1,51 @@
+from http.client import HTTPConnection
+from http.server import HTTPServer
+from threading import Thread
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+from gateway import render_nginx, USER_MANAGEMENT_LINK
+from user_slot_plan import patch as patch_slot
+from user_web import Handler, PATH, TOKEN
+
+
+class UserSlotTests(unittest.TestCase):
+    def test_patch_preserves_other_links_and_is_repeatable(self):
+        site = render_nginx("example.test", "", local_issuer=True)
+        portal = "<ul><li>Existing app</li></ul>"
+        result = patch_slot(site, portal)
+        self.assertEqual(patch_slot(*result), result)
+        self.assertEqual(result[0], site)
+        self.assertIn("<ul>" + USER_MANAGEMENT_LINK + "<li>Existing app", result[1])
+
+    def test_only_owner_can_submit_same_origin_form(self):
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        server.operator = "owner@example.test"
+        server.domain = server.allowed = "example.test"
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+
+        def post(user, origin):
+            conn = HTTPConnection(*server.server_address, timeout=4)
+            try:
+                conn.request("POST", PATH, urlencode({"csrf": TOKEN, "email": "new@example.test",
+                                                     "password": "1234", "verified": "yes"}),
+                             {"Origin": origin, "X-30NA-Owner-Email": user,
+                              "Content-Type": "application/x-www-form-urlencoded"})
+                response = conn.getresponse()
+                return response.status, response.read()
+            finally:
+                conn.close()
+
+        with patch("user_web.read_settings", return_value={}), patch("user_web.create_user") as create:
+            self.assertEqual(post("other@example.test", "https://example.test")[0], 403)
+            self.assertEqual(post("owner@example.test", "https://other.example")[0], 403)
+            create.assert_not_called()
+            code, body = post("owner@example.test", "https://example.test")
+            self.assertEqual(code, 201)
+            self.assertNotIn(b"1234", body)
+            create.assert_called_once_with("example.test", {}, "new@example.test", "1234")

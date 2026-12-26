@@ -1,17 +1,99 @@
-"""Owner-only user creation on a systemd-provided private Unix socket."""
+"""Shared Login administration on a systemd-provided private Unix socket."""
 from html import escape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
+import hashlib
+import http.client
+import re
+import tempfile
+from pathlib import Path
 import secrets
 import socket
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
+from posixpath import normpath
 
 from bootstrap import email_address
-from gateway import hostname
-from user_admin import PRIVATE, create_user, read_settings
+from gateway import hostname, catalog
+from user_admin import PRIVATE, create_user, read_settings, lookup, manage
 
 PATH = "/user-management/"
 TOKEN = secrets.token_urlsafe(32)
+
+
+STATE = Path("/var/lib/30na-user-management")
+
+
+def flag(email, role):
+    return STATE / (role + "-" + hashlib.sha256(email.lower().encode()).hexdigest())
+
+
+def controls():
+    return (f'<input type="hidden" name="csrf" value="{TOKEN}">'
+            '<label>ایمیل حساب <input type="email" name="email" required></label> ')
+
+
+def projects():
+    # The MT5 dashboard keeps its separate owner-only policy.
+    if not (PRIVATE / "interactive").exists():
+        return {}
+    return {project: title for project, title, _ in catalog(Path("/var/lib/30na-login/projects.sqlite3"))
+            if project != "linux-mt5" and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", project)}
+
+
+def project_form():
+    choices = projects()
+    if not choices:
+        return ""
+    options = "".join(f'<option value="{key}">{escape(title)}</option>' for key, title in choices.items())
+    return (f'<h2>دسترسی پروژه‌ها</h2><form method="post" action="{PATH}">' + controls() +
+            f'<select name="project">{options}</select>'
+            '<button name="action" value="allow">اجازه</button>'
+            '<button name="action" value="deny">لغو دسترسی</button></form>')
+
+
+def management_forms():
+    return (f'<h2>مدیریت دسترسی</h2><form method="post" action="{PATH}">' + controls() +
+            '<select name="action"><option value="disable">غیرفعال‌سازی</option>'
+            '<option value="enable">فعال‌سازی</option>'
+            '<option value="admin">ارتقا به مدیر</option>'
+            '<option value="member">تغییر به کاربر عادی</option></select>'
+            '<button>اعمال تغییر</button></form>'
+            f'<h2>بازنشانی رمز</h2><form method="post" action="{PATH}">' + controls() +
+            '<input type="password" name="password" required maxlength="256" autocomplete="new-password">'
+            '<button name="action" value="reset">تعیین رمز موقت</button></form>')
+
+
+def change_account(domain, email, action, password, project=""):
+    user = lookup(domain, email)
+    if not re.fullmatch(r"[a-zA-Z0-9-]+", user["id"]):
+        raise ValueError
+    endpoint = "/" + user["id"]
+    blocked = flag(email, "disabled")
+    if action in ("allow", "deny") and project in projects():
+        restriction = flag(email, "deny-" + project)
+        if action == "deny":
+            restriction.touch(mode=0o600)
+        else:
+            restriction.unlink(missing_ok=True)
+    elif action == "disable":
+        blocked.touch(mode=0o600)
+        manage(domain, "PUT", endpoint, {"enabled": False})
+        manage(domain, "POST", endpoint + "/logout")
+    elif action == "enable":
+        manage(domain, "PUT", endpoint, {"enabled": True})
+        blocked.unlink(missing_ok=True)
+    elif action == "admin":
+        if not user["enabled"] or not user["emailVerified"]:
+            raise ValueError
+        flag(email, "admin").touch(mode=0o600)
+    elif action == "member":
+        flag(email, "admin").unlink(missing_ok=True)
+    elif action == "reset" and 1 <= len(password) <= 256:
+        manage(domain, "PUT", endpoint + "/reset-password",
+               {"type": "password", "value": password, "temporary": True})
+        manage(domain, "POST", endpoint + "/logout")
+    else:
+        raise ValueError
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -25,7 +107,12 @@ class Handler(BaseHTTPRequestHandler):
             body += f"<p>{escape(message)}</p>"
         if form:
             subject = self.headers.get("X-30NA-User-Subject", "")
-            if subject:
+            if self.email == self.server.operator and (STATE / "pending").exists() and subject:
+                challenge = (STATE / "pending").read_text().strip()
+                body += (f'<form method="post" action="{PATH}">'
+                         f'<input type="hidden" name="csrf" value="{TOKEN}">'
+                         f'<button name="approve" value="{escape(challenge)}">Confirm installation</button></form>')
+            elif subject and not (PRIVATE / "interactive").exists():
                 body += f"<p>شناسهٔ نشست مالک برای اتصال داشبورد: <code>{escape(subject)}</code></p>"
             body += (f'<form method="post" action="{PATH}">'
                      f'<input type="hidden" name="csrf" value="{TOKEN}">'
@@ -33,6 +120,7 @@ class Handler(BaseHTTPRequestHandler):
                      '<p><label>رمز موقت <input type="password" name="password" autocomplete="new-password" maxlength="256" required></label></p>'
                      '<p><label><input type="checkbox" name="verified" value="yes" required> مالکیت ایمیل را تأیید کرده‌ام</label></p>'
                      '<button>ساخت کاربر</button></form>')
+            body += management_forms() + project_form()
         data = (body + "</html>").encode()
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -46,12 +134,44 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != PATH:
             self.page(404)
             return False
-        if self.headers.get("X-30NA-Owner-Email", "").lower() != self.server.operator:
-            self.page(403, "دسترسی فقط برای مالک Login مجاز است.")
+        self.email = self.headers.get("X-30NA-Owner-Email", "").lower()
+        if (not self.email or flag(self.email, "disabled").exists() or
+                (self.email != self.server.operator and not flag(self.email, "admin").exists())):
+            self.page(403, "ورود با حساب مدیر لازم است.")
             return False
         return True
 
+    def session_check(self):
+        # Only the internal Nginx subrequest can reach this private socket.
+        proxy = http.client.HTTPConnection("127.0.0.1", 4180, timeout=5)
+        try:
+            proxy.request("GET", "/oauth2/auth", headers={
+                "Cookie": self.headers.get("Cookie", ""), "Host": self.server.domain,
+                "X-Forwarded-Proto": "https"})
+            result = proxy.getresponse()
+            email = result.getheader("X-Auth-Request-Email")
+            subject = result.getheader("X-Auth-Request-User")
+            route = self.headers.get("X-30NA-Route", "").split("?", 1)[0]
+            project = normpath(unquote(route)).strip("/").split("/", 1)[0]
+            if result.status == 401:
+                self.send_response(401)
+            elif result.status != 202 or not email or not subject:
+                self.send_response(503)
+            elif flag(email, "disabled").exists() or (
+                    re.fullmatch(r"[a-z][a-z0-9-]{0,62}", project)
+                    and flag(email, "deny-" + project).exists()):
+                self.send_response(403)
+            else:
+                self.send_response(202)
+                self.send_header("X-Auth-Request-Email", email)
+                self.send_header("X-Auth-Request-User", subject)
+            self.end_headers()
+        finally:
+            proxy.close()
+
     def do_GET(self):
+        if self.path == "/session-check":
+            return self.session_check()
         if self.authorized():
             self.page(200, form=True)
 
@@ -70,18 +190,41 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             fields = parse_qs(self.rfile.read(size).decode(), max_num_fields=4)
-            if set(fields) != {"csrf", "email", "password", "verified"} or any(len(v) != 1 for v in fields.values()):
+            if "csrf" not in fields or any(len(v) != 1 for v in fields.values()):
                 raise ValueError
             if not secrets.compare_digest(fields["csrf"][0].encode(), TOKEN.encode()):
                 self.page(403)
                 return
-            email = email_address(fields["email"][0])
+            if set(fields) == {"csrf", "approve"}:
+                subject = self.headers.get("X-30NA-User-Subject", "")
+                challenge = (STATE / "pending").read_text().strip()
+                if (self.email != self.server.operator or fields["approve"] != [challenge]
+                        or not re.fullmatch(r"[A-Za-z0-9._@:+-]+", subject)):
+                    self.page(403)
+                    return
+                with tempfile.NamedTemporaryFile(mode="w", dir=STATE, delete=False) as proof:
+                    proof.write(challenge + " " + subject)
+                os.replace(proof.name, STATE / "approval")
+                self.page(200, "تأیید شد. به منوی نصب برگردید.", form=True)
+                return
+            email = email_address(fields["email"][0]).lower()
+            if email.rsplit("@", 1)[1] != self.server.allowed or email == self.server.operator:
+                raise ValueError
+            if "action" in fields:
+                if email == self.email:
+                    raise ValueError
+                change_account(self.server.domain, email, fields["action"][0], fields.get("password", [""])[0],
+                               fields.get("project", [""])[0])
+                self.page(200, "تغییر دسترسی ثبت شد.", form=True)
+                return
+            if set(fields) != {"email", "password", "verified", "csrf"}:
+                raise ValueError
             password = fields["password"][0]
             if (fields["verified"] != ["yes"] or not 1 <= len(password) <= 256
                     or email.rsplit("@", 1)[1].lower() != self.server.allowed):
                 raise ValueError
         except Exception:
-            self.page(400, "ایمیل یا رمز موقت نامعتبر است.", form=True)
+            self.page(400, "درخواست انجام نشد. حساب، رمز موقت و دسترسی را بررسی کنید.", form=True)
             return
         try:
             create_user(self.server.domain, read_settings(PRIVATE / "keycloak.env"), email, password)

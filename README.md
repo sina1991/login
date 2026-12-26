@@ -1,5 +1,7 @@
 # ورود مشترک 30nA
 
+[نصب تعاملی با کاربر واحد mt5-linux و انتخاب پروژه‌ها](docs/PROJECTS-FA.md)
+
 [راهنمای کاربران، اسلات‌ها و اتصال پروژه‌ها](docs/PROJECTS-FA.md)
 
 **Cold-start progress:** the installer displays milestones and bounded Keycloak realm readiness attempts. The exact issuer must match before the portal is published; on timeout the database and credentials are retained. See [Linux-MT5 deployment](docs/DEPLOY-MT5.md).

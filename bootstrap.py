@@ -21,7 +21,7 @@ def write_env(path, values):
     path.write_text("".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8")
 
 
-def provision(directory, domain, operator):
+def provision(directory, domain, operator, *, interactive=False):
     password = secrets.token_urlsafe(27)
     admin = secrets.token_urlsafe(27)
     client = secrets.token_urlsafe(32)
@@ -62,11 +62,17 @@ def provision(directory, domain, operator):
             "credentials": [{"type": "password", "value": password, "temporary": True}],
         }],
     }
+    if interactive:
+        # Create the owner via loopback after import. No Linux password in the realm file.
+        realm["users"] = []
+        realm["passwordPolicy"] = "passwordHistory(1)"
+        (directory / "interactive").touch(mode=0o600)
     # The container can read the import file through its bind mount. The parent stays root-only.
     realm_file = directory / "30na-realm.json"
     realm_file.write_text(json.dumps(realm), encoding="utf-8")
     realm_file.chmod(0o644)
-    write_env(directory / "initial-account", {"username": operator, "temporary_password": password})
+    if not interactive:
+        write_env(directory / "initial-account", {"username": operator, "temporary_password": password})
     write_env(directory / "installation", {"domain": domain, "operator": operator})
 
 
@@ -75,8 +81,9 @@ def main():
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--domain", type=hostname, required=True)
     parser.add_argument("--operator", type=email_address, required=True)
+    parser.add_argument("--interactive", action="store_true")
     args = parser.parse_args()
-    provision(args.directory, args.domain, args.operator)
+    provision(args.directory, args.domain, args.operator, interactive=args.interactive)
 
 
 if __name__ == "__main__":

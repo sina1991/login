@@ -9,6 +9,9 @@ progress() { printf '[%3d%%] %s\n' "$1" "$2"; }
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 && -d /run/systemd/system ]] ||
     fail 'Ubuntu 24.04 with systemd is required.'
+if [[ ${1:-} == --interactive ]]; then
+    exec python3 -EsB "$(dirname "$0")/interactive.py"
+fi
 case "$#" in
     1|2)
         domain=$1
@@ -104,7 +107,9 @@ install -d -m 0700 /etc/30na-login
 if [[ ! -d $private ]]; then
     staging=$(mktemp -d /etc/30na-login/bootstrap.XXXXXXXX)
     trap 'rm -rf -- "$staging"' EXIT
-    python3 bootstrap.py --directory "$staging/config" --domain "$domain" --operator "$operator"
+    bootstrap_options=()
+    if [[ ${LOGIN_INTERACTIVE:-} == 1 ]]; then bootstrap_options+=(--interactive); fi
+    python3 bootstrap.py "${bootstrap_options[@]}" --directory "$staging/config" --domain "$domain" --operator "$operator"
     install -m 0600 deployment/compose.yaml "$staging/config/compose.yaml"
     mv "$staging/config" "$private"
 fi
@@ -169,11 +174,19 @@ elif [[ -n $hpr ]]; then
     python3 registry.py --db "$db" register hpr HPR "https://$domain/hpr/"
 fi
 progress 75 "Rendering the HTTPS gateway and project portal..."
+if [[ -f $private/interactive ]]; then research+=(--interactive); fi
 python3 gateway.py "${research[@]}" --db "$db" --domain "$domain" --local-issuer --output "$work/rendered"
 for page in "$work/rendered/"*.html; do
     install -m 0644 "$page" "$state/web/${page##*/}.new"
     mv -fT "$state/web/${page##*/}.new" "$state/web/${page##*/}"
 done
+if [[ -f $private/interactive ]]; then
+    install -d -m 0700 /usr/local/lib/30na-login
+    install -m 0600 user_web.py user_admin.py gateway.py bootstrap.py registry.py /usr/local/lib/30na-login/
+    install -m 0644 deployment/30na-user-management.{socket,service} /etc/systemd/system/
+    systemctl daemon-reload
+    systemctl enable --now 30na-user-management.socket
+fi
 cat "$work/http.conf" "$work/rendered/nginx.conf" >"$work/final.conf"
 apply_site "$work/final.conf"
 
@@ -243,6 +256,10 @@ touch "$private/ready"
 flock -u 9
 exec 9>&-
 bash "$source_dir/scripts/install-admin-tools.sh"
+if [[ -f $private/interactive ]]; then
+    printf 'Gateway ready. Browser approval required.\n'
+    exit 0
+fi
 progress 100 "Shared Login installation verified"
 printf 'Portal: https://%s/projects/\nInitial operator credentials: %s/initial-account\n' "$domain" "$private"
 

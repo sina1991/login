@@ -17,7 +17,12 @@ socket=linux-mt5-dashboard.socket
 exec 9>/run/lock/30na-login-install.lock
 flock 9
 [[ -f $private/ready && -f $site && ! -L $site && -f $portal && ! -L $portal ]]
-if [[ ! -x /home/linux-mt5/.local/bin/mt5-dashboard ]]; then
+runtime=linux-mt5
+if [[ -f /etc/30na-mt5-linux ]]; then
+    runtime=mt5-linux
+    [[ -s /var/lib/linux-mt5-fresh/complete ]] || { echo "Verify both MT5 accounts first."; exit 2; }
+fi
+if [[ ! -x /home/$runtime/.local/bin/mt5-dashboard ]]; then
     echo "Install the Linux-MT5 runtime first." >&2
     exit 2
 fi
@@ -56,10 +61,14 @@ rollback() {
     printf 'Slot installation failed. Inspect backup: %s\n' "$plan" >&2
 }
 trap rollback EXIT
-install -m 0644 "$lib/$service" "$lib/$socket" "$unit_dir/"
+sed -e "s|^User=linux-mt5$|User=$runtime|" -e "s|/home/linux-mt5/|/home/$runtime/|g" \
+    -e "s|^WorkingDirectory=/home/linux-mt5$|WorkingDirectory=/home/$runtime|" "$lib/$service" >"$plan/$service"
+install -m 0644 "$plan/$service" "$lib/$socket" "$unit_dir/"
 systemctl daemon-reload
 systemctl enable --now "$socket"
 systemctl is-active --quiet "$socket"
+code=$(runuser -u www-data -- curl -q --noproxy '*' -sS --max-time 10 --unix-socket /run/linux-mt5-dashboard.sock -o /dev/null -w '%{http_code}' http://localhost/)
+[[ $code == 403 ]]
 install -m 0644 "$plan/site.after" "$site"
 nginx -t
 systemctl reload nginx

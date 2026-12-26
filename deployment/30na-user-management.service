@@ -12,3 +12,5 @@ RestrictAddressFamilies=AF_UNIX AF_INET
 IPAddressDeny=any
 IPAddressAllow=localhost
 UMask=0077
+StateDirectory=30na-user-management
+StateDirectoryMode=0700

@@ -25,20 +25,20 @@ def read_settings(path):
         return dict(line.rstrip("\n").split("=", 1) for line in stream if line.strip())
 
 
-def post(domain, path, body, content_type, token=None):
+def post(domain, path, body, content_type, token=None, method="POST"):
     headers = {"Host": domain, "X-Forwarded-Proto": "https", "Content-Type": content_type}
     if token:
         headers["Authorization"] = f"Bearer {token}"
     conn = http.client.HTTPConnection("127.0.0.1", 4181, timeout=15)
     try:
-        conn.request("POST", path, body.encode(), headers)
+        conn.request(method, path, body.encode(), headers)
         response = conn.getresponse()
         return response.status, response.read(65536)
     finally:
         conn.close()
 
 
-def create_user(domain, admin, email, password):
+def access_token(domain, admin):
     form = urlencode({"grant_type": "password", "client_id": "admin-cli",
                       "username": admin["KC_BOOTSTRAP_ADMIN_USERNAME"],
                       "password": admin["KC_BOOTSTRAP_ADMIN_PASSWORD"]})
@@ -46,8 +46,14 @@ def create_user(domain, admin, email, password):
                         form, "application/x-www-form-urlencoded")
     if status != 200:
         raise ValueError(f"Local Keycloak admin authentication failed (HTTP {status}).")
-    token = json.loads(body)["access_token"]
-    user = {"username": email, "email": email, "enabled": True, "emailVerified": True,
+    return json.loads(body)["access_token"]
+
+
+def create_user(domain, admin, email, password, *, username=None):
+    token = access_token(domain, admin)
+    user = {"username": username or email, "email": email,
+            "firstName": username or email.partition("@")[0], "lastName": "30nA",
+            "enabled": True, "emailVerified": True,
             "credentials": [{"type": "password", "value": password, "temporary": True}],
             "requiredActions": ["UPDATE_PASSWORD"]}
     status, _ = post(domain, "/id/admin/realms/30na/users", json.dumps(user),
@@ -92,6 +98,23 @@ def main():
     if not args.prompt_password:
         print(f"Temporary password: {password}")
     print(f"Sign in and change the temporary password at https://{domain}/projects/")
+
+
+def manage(domain, method, suffix="", data=None):
+    """Fixed local realm. Callers supply a validated user ID or query."""
+    token = access_token(domain, read_settings(PRIVATE / "keycloak.env"))
+    status, body = post(domain, "/id/admin/realms/30na/users" + suffix,
+                        json.dumps(data) if data is not None else "", "application/json", token, method)
+    if status not in (200, 204):
+        raise ValueError("Keycloak operation failed.")
+    return json.loads(body) if body else None
+
+
+def lookup(domain, email):
+    users = manage(domain, "GET", "?" + urlencode({"email": email, "exact": "true"}))
+    if len(users) != 1 or users[0]["email"].lower() != email.lower():
+        raise ValueError("Expected one matching user.")
+    return users[0]
 
 
 if __name__ == "__main__":

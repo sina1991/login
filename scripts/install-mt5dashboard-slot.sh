@@ -65,8 +65,13 @@ nginx -t
 systemctl reload nginx
 url="https://$domain/linux-mt5/"
 for route in "$url" "${url}api/status"; do
-    code=$(curl -sS --max-time 10 --resolve "$domain:443:127.0.0.1" \
-        -H 'X-MT5-Subject: untrusted' -o /dev/null -w '%{http_code}' "$route")
+    for attempt in {1..6}; do
+        code=$(curl --noproxy '*' -sS --max-time 5 --resolve "$domain:443:127.0.0.1" \
+            -H 'X-MT5-Subject: untrusted' -o /dev/null -w '%{http_code}' "$route") || code=000
+        printf 'Dashboard ingress check %s/6: HTTP %s (expected 302)\n' "$attempt" "$code"
+        [[ $code == 302 ]] && break
+        if (( attempt < 6 )); then sleep 2; fi
+    done
     [[ $code == 302 ]]
 done
 install -m 0644 "$plan/portal.after" "$portal"

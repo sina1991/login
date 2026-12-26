@@ -24,6 +24,13 @@ install -m 0644 -o root -g root "$src/deployment/$socket" "$src/deployment/$serv
 systemctl daemon-reload
 systemctl enable --now "$socket"
 if systemctl is-active --quiet "$service"; then systemctl restart "$service"; fi
+socket_code=$(curl --noproxy '*' -sS --max-time 8 \
+    --unix-socket /run/30na-user-management.sock -o /dev/null -w '%{http_code}' \
+    http://localhost/user-management/) || socket_code=000
+if [[ $socket_code != 403 ]]; then
+    printf 'Private user-management socket: HTTP %s, expected 403. No route changes applied.\n' "$socket_code" >&2
+    exit 2
+fi
 
 restore() {
     local rc=$?
@@ -39,8 +46,14 @@ install -m 0644 "$backup/site.after" "$site"
 nginx -t
 systemctl reload nginx
 domain=$(sed -n 's/^domain=//p' /etc/30na-login/local/installation)
-code=$(curl -sS --max-time 10 --resolve "$domain:443:127.0.0.1" \
-    -H 'X-30NA-Owner-Email: untrusted' -o /dev/null -w '%{http_code}' "https://$domain/user-management/")
+for attempt in {1..6}; do
+    code=$(curl --noproxy '*' -sS --max-time 5 --resolve "$domain:443:127.0.0.1" \
+        -H 'X-30NA-Owner-Email: untrusted' -o /dev/null -w '%{http_code}' \
+        "https://$domain/user-management/") || code=000
+    printf 'User-management ingress check %s/6: HTTP %s (expected 302)\n' "$attempt" "$code"
+    [[ $code == 302 ]] && break
+    if (( attempt < 6 )); then sleep 2; fi
+done
 [[ $code == 302 ]]
 install -m 0644 "$backup/portal.after" "$portal"
 trap - EXIT

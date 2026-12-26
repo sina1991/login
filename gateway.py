@@ -136,6 +136,7 @@ server {{
     location = /oauth2/callback {{ proxy_pass http://127.0.0.1:4180; }}
 
     location = / {{ return 302 /projects/; }}
+    location = /login {{ return 308 /login/; }}
     location = /login/ {{ return 302 /oauth2/start?rd=%2Fprojects%2F; }}
     location = /projects/ {{
         auth_request /oauth2/auth;

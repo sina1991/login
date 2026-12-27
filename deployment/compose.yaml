@@ -1,0 +1,49 @@
+services:
+  db:
+    image: docker.io/library/postgres@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    restart: unless-stopped
+    env_file: postgres.env
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "keycloak", "-d", "keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: keycloak.env
+    command: ["start", "--import-realm"]
+    ports:
+      - "127.0.0.1:4181:8080"
+    volumes:
+      - ./30na-realm.json:/opt/keycloak/data/import/30na-realm.json:ro
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    restart: unless-stopped
+    network_mode: host
+    env_file: proxy.env
+    command:
+      - --http-address=127.0.0.1:4180
+      - --provider=oidc
+      - --upstream=static://202
+      - --reverse-proxy=true
+      - --code-challenge-method=S256
+      - --cookie-name=__Host-30na_session
+      - --cookie-secure=true
+      - --cookie-httponly=true
+      - --cookie-samesite=lax
+      - --cookie-expire=1h
+      - --cookie-path=/
+      - --skip-provider-button=true
+      - --request-logging=false
+      - --auth-logging=false
+
+volumes:
+  postgres:

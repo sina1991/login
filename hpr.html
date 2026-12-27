@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>قیمت طلا | HPR</title>
+<h1>قیمت طلا</h1>
+<p><a href="/projects/">بازگشت به پروژه‌ها</a></p>
+<p id="price" role="status">در حال دریافت قیمت…</p>
+<button type="button" id="refresh">تازه‌سازی</button>
+<script>
+  const price = document.querySelector('#price');
+  async function refresh() {
+    try {
+      const result = await fetch('/hpr/api/v1/price', {cache: 'no-store'});
+      if (result.status === 401) {
+        price.textContent = 'نشست به پایان رسیده است. از پنل پروژه‌ها دوباره وارد شوید.';
+        return;
+      }
+      if (!result.ok) throw new Error();
+      const quote = await result.json();
+      const formatted = new Intl.NumberFormat('fa-IR', {maximumFractionDigits: 3}).format(quote.price);
+      price.textContent = `${formatted} دلار، ${quote.is_open ? 'کندل باز' : 'کندل بسته'}`;
+    } catch {
+      price.textContent = 'قیمت فعلاً در دسترس نیست.';
+    }
+  }
+  document.querySelector('#refresh').addEventListener('click', refresh);
+  refresh();
+</script>
+</html>

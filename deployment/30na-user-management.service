@@ -1,0 +1,16 @@
+[Unit]
+Description=30nA owner user management
+Requires=30na-user-management.socket
+
+[Service]
+ExecStart=/usr/bin/python3 -EsB /usr/local/lib/30na-login/user_web.py
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+StateDirectory=30na-user-management
+StateDirectoryMode=0700

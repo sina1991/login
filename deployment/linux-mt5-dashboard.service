@@ -1,0 +1,17 @@
+[Unit]
+Description=Linux-MT5 read-only 30nA dashboard
+Requires=linux-mt5-dashboard.socket
+After=linux-mt5-dashboard.socket
+
+[Service]
+User=linux-mt5
+WorkingDirectory=/home/linux-mt5
+EnvironmentFile=/etc/30na-login/mt5-owner.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/home/linux-mt5/.local/bin/mt5-dashboard --shared-login
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+RestrictAddressFamilies=AF_UNIX
+Restart=on-failure

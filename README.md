@@ -4,6 +4,7 @@
 |---|---|
 | نصب محلی Keycloak | [نصب روی Ubuntu](docs/local-install-fa.md) |
 | کاربران و مجوز پروژه‌ها | [Projects](docs/PROJECTS-FA.md) |
+| بررسی موقت دو پروفایل 27-13 | [27-11 TEMP](docs/TEMP-27-11.md) |
 | ظاهر ورود و پروژه‌ها | [Old Style UI Light](docs/STYLE.md) |
 | اتصال Linux-MT5 | [استقرار افزایشی](docs/DEPLOY-MT5.md) |
 | اسلات آزمایشی و بازگشت | [27-13](docs/MT5-PREVIEW-27-13.md) |

@@ -140,3 +140,15 @@ body>ul>li a {touch-action:manipulation}
 @media(prefers-reduced-motion:reduce){
   :is(:is(#kc-content,#kc-form-login) #kc-login,body>nav>a,body>ul>li>a):active {transform:none}
 }
+
+/* 27-11 · match the Old Style UI Kit Light controls on narrow login screens. */
+body:has(#kc-content,#kc-form-login) :is(.pf-v5-c-login__main,.card-pf) {
+  border-top:3px solid #477bb0;
+  box-shadow:0 3px 0 #afbfcd,0 12px 24px #415e7c22,inset 0 1px #fff;
+}
+:is(#kc-content,#kc-form-login) :is(input[type=password],input[type=text],input[type=email]) {
+  max-width:100%;
+  min-width:0;
+  line-height:1.45;
+}
+:is(#kc-content,#kc-form-login) #kc-login {background:linear-gradient(#578abb,#356ca0 49%,#275d93 51%,#3878b1)}

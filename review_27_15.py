@@ -14,6 +14,7 @@ import temp_27_11 as old
 APP = Path('/opt/linux-mt5/review-ui-27-15')
 STATE = Path('/var/lib/30na-login/.review-27-15')
 PAGES = (old.ROOT/'projects.html', old.ROOT/'index.html')
+REVIEW_LABEL = '27-15'
 ROUTES = tuple(f'2715-{p}{m}.html' for p in ('blue','yellow') for m in ('','-mobile'))
 
 
@@ -100,7 +101,7 @@ def finish(domain, accept):
         except Exception:
             for p in PAGES:atomic_write(p,(STATE/(p.name+'.before')).read_bytes())
             raise
-        print('Projects now opens 27-15; prior review retained for rollback')
+        print(f'Projects now opens {REVIEW_LABEL}; prior review retained for rollback')
     else:
         for p in PAGES:atomic_write(p,(STATE/(p.name+'.before')).read_bytes())
         atomic_write(old.DROP,(STATE/'before').read_bytes());old.service()

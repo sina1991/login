@@ -177,6 +177,7 @@ server {{
         proxy_set_header X-Auth-Request-User "";
     }}
 
+    location = /oauth2/sign_in {{ return 302 /login/; }}
     location = /oauth2/start {{ proxy_pass http://127.0.0.1:4180; }}
     location = /oauth2/callback {{ proxy_pass http://127.0.0.1:4180; }}
 

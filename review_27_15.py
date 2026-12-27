@@ -47,7 +47,7 @@ def verify_source(src, sha):
     old.need(git('merge-base',old.TARGET,sha)==old.TARGET,'27-11 ancestry required')
     changed=git('diff','--name-only',old.TARGET,sha).splitlines()
     allowed=('src/linux_mt5/dashboard/', 'tests/', 'docs/')
-    old.need(all(x.startswith(allowed) or x in ('README.md','CHANGELOG.md') for x in changed),'Non-dashboard changes require separate deployment')
+    old.need(all(x.startswith(allowed) or x in ('README.md','CHANGELOG.md','deploy/accounts/web_account_control.py') for x in changed),'Non-dashboard changes require separate deployment')
     old.need((src/'deploy/accounts/catalogue_v2.py').read_bytes()==(old.APP/'catalogue_v2.py').read_bytes(),'Catalogue helper differs')
     for path in ROUTES:
         old.need((src/'src/linux_mt5/dashboard/assets'/path).is_file(),'Candidate route missing')

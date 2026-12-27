@@ -1,0 +1,7 @@
+# 013 Connect / Release
+
+نسخهٔ جدید Linux-MT5 باید با checkout کامل SHA جدید، همان review_013.py و accept مالک نصب شود. افزونهٔ مستقل `install_013_control.py install x.30na.top --sha "$MT5"` فقط یک Unix socket خصوصی، handler و worker ثابت و drop-in mount را نصب می‌کند؛ worker به‌صورت خودکار شروع نمی‌شود. آزمون نصب فقط status خواندنی است. مالک قبلی و delegate موجود و مجوز engine بدون تغییر می‌مانند. Core و helper فعلی بازنویسی نمی‌شوند. کاربر admin مجاز می‌تواند پس از تأیید توقف manual/external writers دکمهٔ Connect یا Release را بزند. Release حساب را حذف نمی‌کند؛ رکورد و binding حفظ می‌شوند. اگر run، تخصیص، exposure، نویسندهٔ فعال یا identity مبهم است عملیات رد می‌شود.
+
+قبول درخواست با تأیید broker یکسان نیست. queued/running را منتظر بمانید؛ verified یعنی worker بررسی موجود را با موفقیت انجام داده و snapshot مستقل باید در داشبورد تازه شود. blocked به معنی خطای پیش‌شرط؛ review_required یعنی احتمال تغییر ناقص و بدون تلاش مجدد. مالک وضعیت را از CLI موجود بررسی کند و فقط پس از رفع خطا و عدم وجود selection ناقص یا run، از دستور acknowledge در راهنمای Linux-MT5 استفاده کند. رسیدهای همهٔ UUIDها در `/var/lib/30na-login/013-broker-jobs` حفظ می‌شوند. هیچ رمز، login یا مبلغ در رسید قرار نمی‌گیرد.
+
+بازگشت: ابتدا `python3 -B install_013_control.py remove x.30na.top` (در نبود کار فعال یا قطع‌شدهٔ نیازمند بررسی)، سپس `review_013.py remove` و نصب مجدد نامزد قبلی با SHA کامل. مجوز broker مستقل در drop-in قبلی محفوظ است؛ نسخهٔ قدیمی فقط add/edit/remove را مجاز می‌داند. هیچ پروندهٔ معاملاتی تغییر داده نمی‌شود.

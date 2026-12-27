@@ -10,7 +10,10 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -B -m unittest discover -v
-      - run: bash -n install.sh
+      - name: Validate installer scripts
+        run: |
+          bash -n install.sh
+          bash -n scripts/bootstrap-interactive.sh
       - name: Validate generated Nginx syntax
         run: |
           sudo apt-get update

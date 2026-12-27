@@ -64,7 +64,7 @@ HPR_PIPELINE_STAGES = (
 )
 
 
-def render_portal(projects):
+def render_portal(projects, local_issuer=False):
     def item(title, url):
         return f'<a href="{escape(url, quote=True)}">{escape(title)}</a>'
 
@@ -86,13 +86,23 @@ def render_portal(projects):
         else:
             links.append(f"<li>{item(title, url)}</li>")
     links = "".join(links)
+    logout_link = PROJECTS_LOGOUT_LINK if local_issuer else ""
     return (
         '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>پروژه‌های 30nA</title><h1>پروژه‌های 30nA</h1>'
-        f'<ul>{links}</ul></html>\n'
+        f'{logout_link}<ul>{links}</ul></html>\n'
     )
 
+
+PROJECTS_LOGOUT_LINK = '<nav><a href="/logout/">خروج از حساب</a></nav>'
+LOGOUT_ROUTE = """
+    location = /logout/ {
+        add_header Cache-Control "no-store" always;
+        set $login_logout_uri "/oauth2/sign_out?rd=%2Fid%2Frealms%2F30na%2Fprotocol%2Fopenid-connect%2Flogout%3Fclient_id%3D30na-gateway";
+        proxy_pass http://127.0.0.1:4180$login_logout_uri;
+    }
+"""
 
 USER_MANAGEMENT_LINK = '<li><a href="/user-management/">مدیریت کاربران</a></li>'
 USER_MANAGEMENT_ROUTE = """
@@ -173,7 +183,7 @@ server {{
         default_type text/html;
         add_header Cache-Control "no-store" always;
     }}
-{hpr}{issuer}{USER_MANAGEMENT_ROUTE if local_issuer else ''}
+{hpr}{issuer}{(LOGOUT_ROUTE + USER_MANAGEMENT_ROUTE) if local_issuer else ''}
     location / {{ return 404; }}
 }}
 """
@@ -316,7 +326,7 @@ def main():
         hpr_routes += (MT5_ROUTES if args.local_issuer or args.interactive
                        else MT5_ROUTES.replace(MT5_BINDING, LEGACY_MT5_BINDING))
     args.output.mkdir()
-    portal = render_portal(portal_projects(projects, args.domain))
+    portal = render_portal(portal_projects(projects, args.domain), args.local_issuer)
     if args.local_issuer:
         portal = portal.replace("<ul>", "<ul>" + USER_MANAGEMENT_LINK, 1)
     (args.output / "projects.html").write_text(portal, encoding="utf-8")

@@ -100,9 +100,10 @@ def main():
     print(f"Sign in and change the temporary password at https://{domain}/projects/")
 
 
-def manage(domain, method, suffix="", data=None):
+def manage(domain, method, suffix="", data=None, *, token=None):
     """Fixed local realm. Callers supply a validated user ID or query."""
-    token = access_token(domain, read_settings(PRIVATE / "keycloak.env"))
+    if token is None:
+        token = access_token(domain, read_settings(PRIVATE / "keycloak.env"))
     status, body = post(domain, "/id/admin/realms/30na/users" + suffix,
                         json.dumps(data) if data is not None else "", "application/json", token, method)
     if status not in (200, 204):
@@ -115,6 +116,23 @@ def lookup(domain, email):
     if len(users) != 1 or users[0]["email"].lower() != email.lower():
         raise ValueError("Expected one matching user.")
     return users[0]
+
+
+def list_user_emails(domain, allowed):
+    token = access_token(domain, read_settings(PRIVATE / "keycloak.env"))
+    emails = set()
+    first = 0
+    page_size = 50
+    while True:
+        query = urlencode({"first": first, "max": page_size, "briefRepresentation": "true"})
+        users = manage(domain, "GET", "?" + query, token=token)
+        for user in users:
+            email = (user.get("email") or "").lower()
+            if email.rpartition("@")[2] == allowed:
+                emails.add(email)
+        if len(users) < page_size:
+            return sorted(emails)
+        first += len(users)
 
 
 if __name__ == "__main__":

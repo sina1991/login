@@ -26,3 +26,19 @@ class UserAdminTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already exists"):
                 create_user("example.test", admin, "user@example.test", "temporary")
         self.assertEqual(post.call_count, 2)
+
+    def test_listing_walks_keycloak_pages_with_one_token(self):
+        from urllib.parse import parse_qs
+        from user_admin import list_user_emails
+
+        first = [{"email": f"user{index:02}@example.test"} for index in range(50)]
+        second = [{"email": "DISABLED@example.test", "enabled": False}, {"email": "other@else.test"}]
+        with patch("user_admin.read_settings", return_value={}), \
+                patch("user_admin.access_token", return_value="token") as auth, \
+                patch("user_admin.manage", side_effect=[first, second]) as query:
+            emails = list_user_emails("example.test", "example.test")
+        self.assertEqual(len(emails), 51)
+        self.assertIn("disabled@example.test", emails)
+        self.assertEqual([parse_qs(call.args[2].removeprefix("?"))["first"][0]
+                          for call in query.call_args_list], ["0", "50"])
+        auth.assert_called_once()

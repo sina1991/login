@@ -55,6 +55,17 @@ for attempt in {1..6}; do
     if (( attempt < 6 )); then sleep 2; fi
 done
 [[ $code == 302 ]]
+expected_logout="302 https://$domain/id/realms/30na/protocol/openid-connect/logout?client_id=30na-gateway"
+for attempt in {1..6}; do
+    logout=$(curl -q --noproxy '*' -sS --max-time 5 --resolve "$domain:443:127.0.0.1" \
+        -o /dev/null -w '%{http_code} %{redirect_url}' "https://$domain/logout/") || logout=000
+    [[ $logout == "$expected_logout" ]] && break
+    if (( attempt < 6 )); then sleep 2; fi
+done
+if [[ $logout != "$expected_logout" ]]; then
+    printf 'Projects sign-out route did not redirect to local Keycloak (HTTP %s).\n' "${logout%% *}" >&2
+    exit 2
+fi
 install -m 0644 "$backup/portal.after" "$portal"
 trap - EXIT
 printf 'User management: https://%s/user-management/\nBackup: %s\n' "$domain" "$backup"

@@ -14,7 +14,7 @@ from posixpath import normpath
 
 from bootstrap import email_address
 from gateway import hostname, catalog
-from user_admin import PRIVATE, create_user, read_settings, lookup, manage
+from user_admin import PRIVATE, create_user, read_settings, lookup, manage, list_user_emails
 
 PATH = "/user-management/"
 TOKEN = secrets.token_urlsafe(32)
@@ -27,9 +27,20 @@ def flag(email, role):
     return STATE / (role + "-" + hashlib.sha256(email.lower().encode()).hexdigest())
 
 
-def controls():
+def account_email(value, allowed):
+    value = value.strip().lower()
+    if "@" not in value:
+        value = f"{value}@{allowed}"
+    email = email_address(value)
+    if email.rpartition("@")[2] != allowed:
+        raise ValueError("Account is outside the configured domain.")
+    return email
+
+
+def controls(options):
     return (f'<input type="hidden" name="csrf" value="{TOKEN}">'
-            '<label>ایمیل حساب <input type="email" name="email" required></label> ')
+            '<label>انتخاب کاربر <select name="email" required>'
+            '<option value="">انتخاب کنید</option>' + options + '</select></label> ')
 
 
 def projects():
@@ -53,19 +64,19 @@ def project_allowed(email, operator, project):
     return project != "linux-mt5" or flag(email, "allow-linux-mt5").exists()
 
 
-def project_form():
+def project_form(options):
     choices = projects()
     if not choices:
         return ""
-    options = "".join(f'<option value="{key}">{escape(title)}</option>' for key, title in choices.items())
-    return (f'<h2>دسترسی پروژه‌ها</h2><form method="post" action="{PATH}">' + controls() +
-            f'<select name="project">{options}</select>'
+    project_options = "".join(f'<option value="{key}">{escape(title)}</option>' for key, title in choices.items())
+    return (f'<h2>دسترسی پروژه‌ها</h2><form method="post" action="{PATH}">' + controls(options) +
+            f'<select name="project">{project_options}</select>'
             '<button name="action" value="allow">اعطای دسترسی</button>'
             '<button name="action" value="deny">لغو دسترسی</button></form>')
 
 
-def management_forms():
-    return (f'<h2>مدیریت دسترسی</h2><form method="post" action="{PATH}">' + controls() +
+def management_forms(options):
+    return (f'<h2>مدیریت دسترسی</h2><form method="post" action="{PATH}">' + controls(options) +
             '<select name="action"><option value="disable">غیرفعال‌سازی</option>'
             '<option value="enable">فعال‌سازی</option>'
             '<option value="full">دسترسی کامل پروژه‌ها</option>'
@@ -73,7 +84,7 @@ def management_forms():
             '<option value="admin">ارتقا به مدیر کل</option>'
             '<option value="member">تغییر به کاربر عادی</option></select>'
             '<button>اعمال تغییر</button></form>'
-            f'<h2>بازنشانی رمز</h2><form method="post" action="{PATH}">' + controls() +
+            f'<h2>بازنشانی رمز</h2><form method="post" action="{PATH}">' + controls(options) +
             '<input type="password" name="password" required maxlength="256" autocomplete="new-password">'
             '<button name="action" value="reset">تعیین رمز موقت</button></form>')
 
@@ -135,17 +146,30 @@ class Handler(BaseHTTPRequestHandler):
                 body += (f'<form method="post" action="{PATH}">'
                          f'<input type="hidden" name="csrf" value="{TOKEN}">'
                          f'<button name="approve" value="{escape(challenge)}">Confirm installation</button></form>')
-            elif subject and not (PRIVATE / "interactive").exists():
+            elif (subject and self.email == self.server.operator
+                  and not (PRIVATE / "interactive").exists()
+                  and not (PRIVATE.parent / "mt5-owner.env").exists()):
                 body += f"<p>شناسهٔ نشست مالک برای اتصال داشبورد: <code>{escape(subject)}</code></p>"
             body += (f'<form method="post" action="{PATH}">'
                      f'<input type="hidden" name="csrf" value="{TOKEN}">'
-                     '<p><label>ایمیل <input type="email" name="email" required></label></p>'
+                     f'<p><label>نام کاربری یا ایمیل <input type="text" name="email" required maxlength="254"></label> '
+                     f'<small>نام کوتاه با دامنهٔ @{escape(self.server.allowed)} ثبت می‌شود.</small></p>'
                      '<p><label>رمز موقت <input type="password" name="password" autocomplete="new-password" maxlength="256" required></label></p>'
                      '<p><label><input type="checkbox" name="verified" value="yes" required> مالکیت ایمیل را تأیید کرده‌ام</label></p>'
                      '<label>نقش <select name="role"><option value="member">کاربر عادی</option>'
                      '<option value="admin">مدیر کل</option></select></label>'
                      '<button>ساخت حساب</button></form>')
-            body += management_forms() + project_form()
+            try:
+                emails = list_user_emails(self.server.domain, self.server.allowed)
+            except (OSError, KeyError, ValueError, http.client.HTTPException):
+                body += "<p>فهرست کاربران در دسترس نیست. صفحه را دوباره بارگیری کنید.</p>"
+            else:
+                options = "".join(f'<option value="{escape(email)}">{escape(email)}</option>'
+                                  for email in emails if email not in (self.email, self.server.operator))
+                if options:
+                    body += management_forms(options) + project_form(options)
+                else:
+                    body += "<p>حساب دیگری برای مدیریت وجود ندارد.</p>"
         data = (body + "</html>").encode()
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -244,8 +268,8 @@ class Handler(BaseHTTPRequestHandler):
                 os.replace(proof.name, STATE / "approval")
                 self.page(200, "تأیید شد. به منوی نصب برگردید.", form=True)
                 return
-            email = email_address(fields["email"][0]).lower()
-            if email.rsplit("@", 1)[1] != self.server.allowed or email == self.server.operator:
+            email = account_email(fields["email"][0], self.server.allowed)
+            if email == self.server.operator:
                 raise ValueError
             if "action" in fields:
                 if email == self.email:
@@ -258,8 +282,7 @@ class Handler(BaseHTTPRequestHandler):
             if role not in ("member", "admin") or set(fields) != {"email", "password", "verified", "csrf"}:
                 raise ValueError
             password = fields["password"][0]
-            if (fields["verified"] != ["yes"] or not 1 <= len(password) <= 256
-                    or email.rsplit("@", 1)[1].lower() != self.server.allowed):
+            if fields["verified"] != ["yes"] or not 1 <= len(password) <= 256:
                 raise ValueError
         except Exception:
             self.page(400, "درخواست انجام نشد. حساب، رمز موقت و دسترسی را بررسی کنید.", form=True)

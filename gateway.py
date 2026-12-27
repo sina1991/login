@@ -96,13 +96,21 @@ def render_portal(projects, local_issuer=False):
 
 
 PROJECTS_LOGOUT_LINK = '<nav><a href="/logout/">خروج از حساب</a></nav>'
-LOGOUT_ROUTE = """
+LOGIN_CLIENT_ID = "30na-gateway"
+LOGOUT_REDIRECT_ATTRIBUTE = "post.logout.redirect.uris"
+LOGIN_PATH = "/login/"
+LOGOUT_ROUTE_WITHOUT_RETURN = """
     location = /logout/ {
         add_header Cache-Control "no-store" always;
         set $login_logout_uri "/oauth2/sign_out?rd=%2Fid%2Frealms%2F30na%2Fprotocol%2Fopenid-connect%2Flogout%3Fclient_id%3D30na-gateway";
         proxy_pass http://127.0.0.1:4180$login_logout_uri;
     }
 """
+# OAuth2 Proxy decodes rd first, then Keycloak decodes its redirect parameter.
+LOGOUT_ROUTE = LOGOUT_ROUTE_WITHOUT_RETURN.replace(
+    f"%3D{LOGIN_CLIENT_ID}",
+    f"%3D{LOGIN_CLIENT_ID}%26post_logout_redirect_uri%3Dhttps%253A%252F%252F$server_name%252Flogin%252F",
+)
 
 USER_MANAGEMENT_LINK = '<li><a href="/user-management/">مدیریت کاربران</a></li>'
 USER_MANAGEMENT_ROUTE = """

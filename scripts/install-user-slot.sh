@@ -41,6 +41,10 @@ restore() {
     nginx -t && systemctl reload nginx
     printf 'User management route installation failed. Backup: %s\n' "$backup" >&2
 }
+(
+    cd -- "$src"
+    python3 -B -c 'from user_admin import configure_logout_return; configure_logout_return()'
+)
 trap restore EXIT
 install -m 0644 "$backup/site.after" "$site"
 nginx -t
@@ -55,7 +59,7 @@ for attempt in {1..6}; do
     if (( attempt < 6 )); then sleep 2; fi
 done
 [[ $code == 302 ]]
-expected_logout="302 https://$domain/id/realms/30na/protocol/openid-connect/logout?client_id=30na-gateway"
+expected_logout="302 https://$domain/id/realms/30na/protocol/openid-connect/logout?client_id=30na-gateway&post_logout_redirect_uri=https%3A%2F%2F$domain%2Flogin%2F"
 for attempt in {1..6}; do
     logout=$(curl -q --noproxy '*' -sS --max-time 5 --resolve "$domain:443:127.0.0.1" \
         -o /dev/null -w '%{http_code} %{redirect_url}' "https://$domain/logout/") || logout=000
@@ -66,6 +70,15 @@ if [[ $logout != "$expected_logout" ]]; then
     printf 'Projects sign-out route did not redirect to local Keycloak (HTTP %s).\n' "${logout%% *}" >&2
     exit 2
 fi
+return_check=$(curl -q --noproxy '*' -sS --max-time 8 --resolve "$domain:443:127.0.0.1" \
+    -o /dev/null -w '%{http_code} %{redirect_url}' "${expected_logout#302 }") || return_check=000
+case "$return_check" in
+    "302 https://$domain/login/"|"303 https://$domain/login/") ;;
+    *)
+        printf 'Keycloak did not return anonymous sign-out to Login (HTTP %s).\n' "${return_check%% *}" >&2
+        exit 2
+        ;;
+esac
 install -m 0644 "$backup/portal.after" "$portal"
 trap - EXIT
 printf 'User management: https://%s/user-management/\nBackup: %s\n' "$domain" "$backup"

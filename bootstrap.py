@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import secrets
 
-from gateway import hostname
+from gateway import hostname, LOGIN_PATH, LOGOUT_REDIRECT_ATTRIBUTE
 
 
 def email_address(value):
@@ -54,7 +54,8 @@ def provision(directory, domain, operator, *, interactive=False):
             "clientId": "30na-gateway", "enabled": True, "protocol": "openid-connect",
             "publicClient": False, "secret": client, "standardFlowEnabled": True,
             "directAccessGrantsEnabled": False, "redirectUris": [f"{origin}/oauth2/callback"],
-            "attributes": {"pkce.code.challenge.method": "S256"},
+            "attributes": {"pkce.code.challenge.method": "S256",
+                           LOGOUT_REDIRECT_ATTRIBUTE: origin + LOGIN_PATH},
         }],
         "users": [{
             "username": operator, "email": operator, "enabled": True, "emailVerified": True,

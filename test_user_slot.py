@@ -75,3 +75,20 @@ class UserSlotTests(unittest.TestCase):
             body = management_forms(option) + project_form(option)
         self.assertEqual(body.count('<select name="email" required>'), 3)
         self.assertEqual(body.count(option), 3)
+
+    def test_installed_logout_route_is_updated_and_targets_login(self):
+        import re
+        from urllib.parse import parse_qs, urlsplit
+        from gateway import LOGOUT_ROUTE, LOGOUT_ROUTE_WITHOUT_RETURN
+
+        domain = "example.test"
+        site = render_nginx(domain, "", local_issuer=True)
+        portal = PROJECTS_LOGOUT_LINK + "<ul>" + USER_MANAGEMENT_LINK + "</ul>"
+        self.assertEqual(patch_slot(site.replace(LOGOUT_ROUTE, LOGOUT_ROUTE_WITHOUT_RETURN), portal),
+                         (site, portal))
+        sign_out_uri = re.search(r'set \$login_logout_uri "([^"]+)"', site)[1]
+        keycloak_url = parse_qs(urlsplit(sign_out_uri.replace("$server_name", domain)).query)["rd"][0]
+        self.assertEqual(urlsplit(keycloak_url).path, "/id/realms/30na/protocol/openid-connect/logout")
+        self.assertEqual(parse_qs(urlsplit(keycloak_url).query), {
+            "client_id": ["30na-gateway"], "post_logout_redirect_uri": [f"https://{domain}/login/"],
+        })

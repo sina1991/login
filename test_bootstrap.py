@@ -18,6 +18,8 @@ class BootstrapTests(unittest.TestCase):
             self.assertFalse(realm["registrationAllowed"])
             self.assertEqual(realm["clients"][0]["redirectUris"],
                              ["https://x.example.com/oauth2/callback"])
+            self.assertEqual(realm["clients"][0]["attributes"]["post.logout.redirect.uris"],
+                             "https://x.example.com/login/")
             self.assertTrue(realm["users"][0]["credentials"][0]["temporary"])
             proxy = dict(line.split("=", 1) for line in (private / "proxy.env").read_text().splitlines())
             self.assertEqual(len(base64.urlsafe_b64decode(proxy["OAUTH2_PROXY_COOKIE_SECRET"])), 32)

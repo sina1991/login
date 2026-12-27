@@ -4,6 +4,7 @@ import getpass
 import http.client
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import stat
@@ -11,7 +12,7 @@ import sys
 from urllib.parse import urlencode
 
 from bootstrap import email_address
-from gateway import hostname
+from gateway import hostname, LOGIN_CLIENT_ID, LOGIN_PATH, LOGOUT_REDIRECT_ATTRIBUTE
 
 PRIVATE = Path("/etc/30na-login/local")
 
@@ -133,6 +134,40 @@ def list_user_emails(domain, allowed):
         if len(users) < page_size:
             return sorted(emails)
         first += len(users)
+
+
+def configure_logout_return():
+    """Add the local login URL to the existing realm client's redirect allowlist."""
+    domain = hostname(read_settings(PRIVATE / "installation")["domain"])
+    redirect = f"https://{domain}{LOGIN_PATH}"
+    token = access_token(domain, read_settings(PRIVATE / "keycloak.env"))
+    clients_path = "/id/admin/realms/30na/clients"
+    query = urlencode({"clientId": LOGIN_CLIENT_ID})
+    status, body = post(domain, f"{clients_path}?{query}", "", "application/json", token, "GET")
+    if status != 200:
+        raise ValueError(f"Unable to read the Login client (HTTP {status}).")
+    clients = json.loads(body)
+    if len(clients) != 1 or clients[0]["clientId"] != LOGIN_CLIENT_ID:
+        raise ValueError("Expected one matching Login client.")
+    client_id = clients[0]["id"]
+    if not re.fullmatch(r"[a-zA-Z0-9-]+", client_id):
+        raise ValueError("Invalid Login client ID.")
+    client_path = f"{clients_path}/{client_id}"
+    status, body = post(domain, client_path, "", "application/json", token, "GET")
+    if status != 200:
+        raise ValueError(f"Unable to read Login client settings (HTTP {status}).")
+    client = json.loads(body)
+    if client["clientId"] != LOGIN_CLIENT_ID:
+        raise ValueError("Unexpected Login client.")
+    attributes = client.get("attributes") or {}
+    redirects = [entry for entry in attributes.get(LOGOUT_REDIRECT_ATTRIBUTE, "").split("##") if entry]
+    if redirect in redirects:
+        return
+    attributes[LOGOUT_REDIRECT_ATTRIBUTE] = "##".join([*redirects, redirect])
+    status, _ = post(domain, client_path, json.dumps({"attributes": attributes}),
+                     "application/json", token, "PUT")
+    if status != 204:
+        raise ValueError(f"Unable to set the logout return URL (HTTP {status}).")
 
 
 if __name__ == "__main__":

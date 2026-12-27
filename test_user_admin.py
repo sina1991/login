@@ -42,3 +42,23 @@ class UserAdminTests(unittest.TestCase):
         self.assertEqual([parse_qs(call.args[2].removeprefix("?"))["first"][0]
                           for call in query.call_args_list], ["0", "50"])
         auth.assert_called_once()
+
+    def test_upgrade_allows_local_logout_return_without_losing_client_attributes(self):
+        from user_admin import configure_logout_return
+
+        client = {"id": "test-client", "clientId": "30na-gateway", "attributes": {
+            "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "https://example.test/other",
+        }}
+        with patch("user_admin.read_settings", return_value={"domain": "example.test"}), \
+                patch("user_admin.access_token", return_value="token"), \
+                patch("user_admin.post", side_effect=[
+                    (200, json.dumps([client]).encode()), (200, json.dumps(client).encode()), (204, b"")
+                ]) as request:
+            configure_logout_return()
+        update = request.call_args.args
+        self.assertEqual(update[1], "/id/admin/realms/30na/clients/test-client")
+        self.assertEqual(update[-1], "PUT")
+        self.assertEqual(json.loads(update[2])["attributes"], {
+            "pkce.code.challenge.method": "S256",
+            "post.logout.redirect.uris": "https://example.test/other##https://example.test/login/",
+        })

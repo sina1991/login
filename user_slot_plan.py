@@ -3,7 +3,8 @@ from pathlib import Path
 import re
 import sys
 from gateway import (AUTH_PROXY, LEGACY_AUTH_PROXY, LEGACY_MT5_BINDING, MT5_BINDING,
-                     USER_MANAGEMENT_LINK, USER_MANAGEMENT_ROUTE, LOGOUT_ROUTE, PROJECTS_LOGOUT_LINK)
+                     USER_MANAGEMENT_LINK, USER_MANAGEMENT_ROUTE, LOGOUT_ROUTE,
+                     LOGOUT_ROUTE_WITHOUT_RETURN, PROJECTS_LOGOUT_LINK)
 
 
 def patch(site, portal):
@@ -37,6 +38,7 @@ def patch(site, portal):
         site = site.replace(anchor, USER_MANAGEMENT_ROUTE + anchor, 1)
     if USER_MANAGEMENT_LINK not in portal:
         portal = portal.replace("<ul>", "<ul>" + USER_MANAGEMENT_LINK, 1)
+    site = site.replace(LOGOUT_ROUTE_WITHOUT_RETURN, LOGOUT_ROUTE)
     if re.search(r"(?m)^\s*location[^\n]* /logout/(?:\s|$)", site) and LOGOUT_ROUTE.strip() not in site:
         raise ValueError("Existing sign-out route requires review.")
     if LOGOUT_ROUTE.strip() not in site:

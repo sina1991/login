@@ -113,10 +113,10 @@ class InteractiveTests(unittest.TestCase):
             settings = {"domain": "x.example", "operator": "mt5-linux@x.example"}
             with patch("interactive.linux_account") as linux, patch("interactive.gateway", side_effect=gateway), \
                     patch("interactive.read_settings", return_value=settings), patch("interactive.create_user") as create, \
-                    patch("builtins.input", side_effect=["mt5-linux", "x.example"]), \
+                    patch("builtins.input", side_effect=AssertionError("No username or domain prompt")), \
                     patch("getpass.getpass", return_value="fixture-secret") as prompt, patch("time.sleep", side_effect=confirm):
-                interactive.setup()
-                interactive.setup()
+                interactive.setup("x.example")
+                interactive.setup("x.example")
                 prompt.assert_called_once()
                 linux.assert_called_once_with("fixture-secret")
                 create.assert_called_once_with("x.example", settings, "mt5-linux@x.example",
@@ -200,3 +200,9 @@ class InteractiveTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         response.read()
         client.close()
+
+    def test_domain_prompt_retries_before_creating_an_account(self):
+        with patch("builtins.input", side_effect=["https://x.30na.top/path", "X.30NA.TOP."]) as prompt:
+            self.assertEqual(interactive.installation_domain(None), "x.30na.top")
+        self.assertEqual(prompt.call_count, 2)
+        self.assertEqual(interactive.installation_domain("x.30na.top"), "x.30na.top")

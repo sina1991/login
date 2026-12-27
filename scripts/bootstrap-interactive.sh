@@ -32,8 +32,8 @@ prepare_checkout() (
 )
 
 main() {
-    if [[ $EUID -ne 0 || $# -ne 1 || ! ${1:-} =~ ^[0-9a-f]{40}$ ]]; then
-        printf 'Run as root with the full Login commit SHA.\n' >&2
+    if [[ $EUID -ne 0 || $# -lt 1 || $# -gt 2 || ! ${1:-} =~ ^[0-9a-f]{40}$ ]]; then
+        printf 'Run as root with the full Login commit SHA and optional domain.\n' >&2
         exit 2
     fi
     if ! { test -t 3 && test -t 4; } 3</dev/tty 4>/dev/tty; then
@@ -57,7 +57,9 @@ main() {
 
     local source_base=/opt/30na-login
     prepare_checkout "$1" "$source_base"
-    exec bash "$source_base/$1/install.sh" --interactive </dev/tty >/dev/tty
+    local checkout="$source_base/$1"
+    shift
+    exec bash "$checkout/install.sh" --interactive "$@" </dev/tty >/dev/tty
 }
 
 # Keep the call last so bash reads the entire definition before doing any work.

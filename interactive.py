@@ -57,24 +57,35 @@ def gateway(domain, email):
                    env=dict(os.environ, LOGIN_INTERACTIVE="1"), check=True)
 
 
-def setup():
+def installation_domain(domain):
+    if domain is not None:
+        return hostname(domain.strip().lower().removesuffix("."))
+    while True:
+        value = input("Server domain (without https://): ").strip().lower().removesuffix(".")
+        try:
+            return hostname(value)
+        except argparse.ArgumentTypeError:
+            print("Enter only a DNS hostname, for example x.30na.top.", file=sys.stderr)
+
+
+def setup(domain=None):
     if PRIVATE.exists() and not (PRIVATE / "interactive").is_file():
         raise SystemExit("Existing standalone Login detected. Use the existing installation guide.")
     if not MARKER.exists() and (FRESH.exists() or Path("/etc/linux-mt5").exists()):
         raise SystemExit("Existing MT5 installation requires coordinated review.")
     if (PRIVATE / "owner-created").exists():
         settings = read_settings(PRIVATE / "installation")
+        if domain is not None and installation_domain(domain) != settings["domain"]:
+            raise SystemExit("Existing installation uses a different domain.")
         domain = settings["domain"]
     else:
-        if input("Linux and Shared Login username [mt5-linux]: ").strip() not in ("", USER):
-            raise SystemExit("Expected mt5-linux.")
-        password = getpass.getpass("Linux password (also temporary for Shared Login): ")
-        if not password or any(c in password for c in "\r\n\x00"):
-            raise SystemExit("Invalid password.")
-        domain = hostname(input("Server domain (without https://): ").strip().lower())
+        domain = installation_domain(domain)
         email = f"{USER}@{domain}"
         if PRIVATE.exists() and read_settings(PRIVATE / "installation") != {"domain": domain, "operator": email}:
             raise SystemExit("Existing domain or owner differs.")
+        password = getpass.getpass(f"Linux password for {USER} (also temporary for Shared Login): ")
+        if not password or any(c in password for c in "\r\n\x00"):
+            raise SystemExit("Invalid password.")
         linux_account(password)
         if not (PRIVATE / "ready").exists():
             gateway(domain, email)
@@ -176,15 +187,20 @@ def menu():
 def main():
     if os.geteuid() or not sys.stdin.isatty() or not sys.stdout.isatty():
         raise SystemExit("Use a private interactive root terminal.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("domain", nargs="?", help="DNS hostname for this server.")
+    args = parser.parse_args()
     os.umask(0o077)
     with open("/run/lock/30na-interactive.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        setup()
+        setup(args.domain)
         menu()
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, argparse.ArgumentTypeError, subprocess.CalledProcessError) as exc:
+    except argparse.ArgumentTypeError as exc:
+        sys.exit(f"Invalid server domain. {exc} Enter only a hostname, for example x.30na.top.")
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         sys.exit(f"Installation stopped ({type(exc).__name__}). Check the last stage before retrying.")

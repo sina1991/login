@@ -7,14 +7,13 @@
 پذیرش شرایط صدور گواهی و دسترسی HTTPS به GitHub با curl است. این مسیر برای
 نصب تازه یا ادامهٔ همان نصب تعاملی است. نصب موجود مستقل راهنمای جداگانه دارد.
 
-در SSH سرور خام، دستور تک‌خطی زیر را با SHA کامل نسخهٔ آزمون یا انتشار اجرا کنید. ابتدا نام کاربری mt5-linux را تأیید کنید،
-رمز Linux را یک بار در ورودی مخفی وارد کنید و سپس دامنه را بدون https بنویسید.
+در SSH سرور خام، دستور تک‌خطی زیر را با SHA کامل نسخهٔ آزمون یا انتشار اجرا کنید و دامنهٔ سرور را به‌عنوان آرگومان آخر بدهید. نصب‌کننده از نام ثابت mt5-linux استفاده می‌کند و رمز Linux را یک بار در ورودی مخفی می‌گیرد. اگر دامنه را در فرمان ندهید، نصب‌کننده آن را قبل از رمز می‌پرسد.
 اگر کاربر از قبل وجود دارد رمز فعلی بررسی می‌شود. حساب تازه با دسترسی عادی
 Linux ساخته می‌شود. نقش مالک و مدیر کامل در Shared Login اعمال می‌شود.
 
 ```bash
 clear
-(set -o pipefail; revision=LOGIN_COMMIT_SHA; curl -q --proto '=https' -fsSL "https://raw.githubusercontent.com/sina1991/login/$revision/scripts/bootstrap-interactive.sh" | sudo bash -s -- "$revision")
+(set -o pipefail; revision=LOGIN_COMMIT_SHA; curl -q --proto '=https' -fsSL "https://raw.githubusercontent.com/sina1991/login/$revision/scripts/bootstrap-interactive.sh" | sudo bash -s -- "$revision" x.30na.top)
 printf '\a'
 printf '\a'
 printf '\a'

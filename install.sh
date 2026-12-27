@@ -10,7 +10,8 @@ progress() { printf '[%3d%%] %s\n' "$1" "$2"; }
 [[ $ID == ubuntu && $VERSION_ID == 24.04 && -d /run/systemd/system ]] ||
     fail 'Ubuntu 24.04 with systemd is required.'
 if [[ ${1:-} == --interactive ]]; then
-    exec python3 -EsB "$(dirname "$0")/interactive.py"
+    shift
+    exec python3 -EsB "$(dirname "$0")/interactive.py" "$@"
 fi
 case "$#" in
     1|2)

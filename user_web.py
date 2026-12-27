@@ -33,11 +33,24 @@ def controls():
 
 
 def projects():
-    # The MT5 dashboard keeps its separate owner-only policy.
-    if not (PRIVATE / "interactive").exists():
+    database = Path("/var/lib/30na-login/projects.sqlite3")
+    if not database.is_file():
         return {}
-    return {project: title for project, title, _ in catalog(Path("/var/lib/30na-login/projects.sqlite3"))
-            if project != "linux-mt5" and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", project)}
+    return {project: title for project, title, _ in catalog(database)
+            if re.fullmatch(r"[a-z][a-z0-9-]{0,62}", project)}
+
+
+def project_allowed(email, operator, project):
+    if email.lower() == operator or flag(email, "admin").exists():
+        return True
+    if flag(email, "deny-" + project).exists():
+        return False
+    mode = flag(email, "access")
+    if mode.exists():
+        return (mode.read_text() == "full" or flag(email, "allow-" + project).exists())
+    # Existing users retain previously available projects. Dashboard access
+    # requires an explicit grant until a mode is selected.
+    return project != "linux-mt5" or flag(email, "allow-linux-mt5").exists()
 
 
 def project_form():
@@ -47,7 +60,7 @@ def project_form():
     options = "".join(f'<option value="{key}">{escape(title)}</option>' for key, title in choices.items())
     return (f'<h2>دسترسی پروژه‌ها</h2><form method="post" action="{PATH}">' + controls() +
             f'<select name="project">{options}</select>'
-            '<button name="action" value="allow">اجازه</button>'
+            '<button name="action" value="allow">اعطای دسترسی</button>'
             '<button name="action" value="deny">لغو دسترسی</button></form>')
 
 
@@ -55,7 +68,9 @@ def management_forms():
     return (f'<h2>مدیریت دسترسی</h2><form method="post" action="{PATH}">' + controls() +
             '<select name="action"><option value="disable">غیرفعال‌سازی</option>'
             '<option value="enable">فعال‌سازی</option>'
-            '<option value="admin">ارتقا به مدیر</option>'
+            '<option value="full">دسترسی کامل پروژه‌ها</option>'
+            '<option value="limited">فقط پروژه‌های مجاز</option>'
+            '<option value="admin">ارتقا به مدیر کل</option>'
             '<option value="member">تغییر به کاربر عادی</option></select>'
             '<button>اعمال تغییر</button></form>'
             f'<h2>بازنشانی رمز</h2><form method="post" action="{PATH}">' + controls() +
@@ -69,12 +84,20 @@ def change_account(domain, email, action, password, project=""):
         raise ValueError
     endpoint = "/" + user["id"]
     blocked = flag(email, "disabled")
-    if action in ("allow", "deny") and project in projects():
-        restriction = flag(email, "deny-" + project)
+    if action in ("full", "limited"):
+        with tempfile.NamedTemporaryFile(mode="w", dir=STATE, delete=False) as pending:
+            pending.write(action)
+        os.replace(pending.name, flag(email, "access"))
+    elif action in ("allow", "deny") and project in projects():
+        # Write the denying side first so a partial operation fails closed.
+        allow = flag(email, "allow-" + project)
+        deny = flag(email, "deny-" + project)
         if action == "deny":
-            restriction.touch(mode=0o600)
+            deny.touch(mode=0o600)
+            allow.unlink(missing_ok=True)
         else:
-            restriction.unlink(missing_ok=True)
+            allow.touch(mode=0o600)
+            deny.unlink(missing_ok=True)
     elif action == "disable":
         blocked.touch(mode=0o600)
         manage(domain, "PUT", endpoint, {"enabled": False})
@@ -119,7 +142,9 @@ class Handler(BaseHTTPRequestHandler):
                      '<p><label>ایمیل <input type="email" name="email" required></label></p>'
                      '<p><label>رمز موقت <input type="password" name="password" autocomplete="new-password" maxlength="256" required></label></p>'
                      '<p><label><input type="checkbox" name="verified" value="yes" required> مالکیت ایمیل را تأیید کرده‌ام</label></p>'
-                     '<button>ساخت کاربر</button></form>')
+                     '<label>نقش <select name="role"><option value="member">کاربر عادی</option>'
+                     '<option value="admin">مدیر کل</option></select></label>'
+                     '<button>ساخت حساب</button></form>')
             body += management_forms() + project_form()
         data = (body + "</html>").encode()
         self.send_response(code)
@@ -158,13 +183,25 @@ class Handler(BaseHTTPRequestHandler):
             elif result.status != 202 or not email or not subject:
                 self.send_response(503)
             elif flag(email, "disabled").exists() or (
-                    re.fullmatch(r"[a-z][a-z0-9-]{0,62}", project)
-                    and flag(email, "deny-" + project).exists()):
+                    (project == "linux-mt5" or project in projects())
+                    and not project_allowed(email, self.server.operator, project)):
                 self.send_response(403)
             else:
+                binding = None
+                if project == "linux-mt5":
+                    # The existing private dashboard expects its configured binding.
+                    # The browser identity and other projects' headers remain distinct.
+                    binding = read_settings(PRIVATE.parent / "mt5-owner.env")["MT5_LOGIN_SUBJECT"]
+                    if not re.fullmatch(r"[A-Za-z0-9._@:+-]+", binding):
+                        raise ValueError("Invalid dashboard binding.")
                 self.send_response(202)
+                if binding:
+                    self.send_header("X-30NA-Dashboard-Binding", binding)
                 self.send_header("X-Auth-Request-Email", email)
                 self.send_header("X-Auth-Request-User", subject)
+            self.end_headers()
+        except (OSError, ValueError, KeyError, http.client.HTTPException):
+            self.send_response(503)
             self.end_headers()
         finally:
             proxy.close()
@@ -189,7 +226,7 @@ class Handler(BaseHTTPRequestHandler):
             self.page(400)
             return
         try:
-            fields = parse_qs(self.rfile.read(size).decode(), max_num_fields=4)
+            fields = parse_qs(self.rfile.read(size).decode(), max_num_fields=5)
             if "csrf" not in fields or any(len(v) != 1 for v in fields.values()):
                 raise ValueError
             if not secrets.compare_digest(fields["csrf"][0].encode(), TOKEN.encode()):
@@ -217,7 +254,8 @@ class Handler(BaseHTTPRequestHandler):
                                fields.get("project", [""])[0])
                 self.page(200, "تغییر دسترسی ثبت شد.", form=True)
                 return
-            if set(fields) != {"email", "password", "verified", "csrf"}:
+            role = fields.pop("role", ["member"])[0]
+            if role not in ("member", "admin") or set(fields) != {"email", "password", "verified", "csrf"}:
                 raise ValueError
             password = fields["password"][0]
             if (fields["verified"] != ["yes"] or not 1 <= len(password) <= 256
@@ -228,10 +266,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             create_user(self.server.domain, read_settings(PRIVATE / "keycloak.env"), email, password)
+            if role == "admin":
+                flag(email, "admin").touch(mode=0o600)
         except Exception:
             self.page(409, "ساخت کاربر انجام نشد. ایمیل تکراری یا خطای Keycloak را بررسی کنید.", form=True)
             return
-        self.page(201, f"کاربر {email} ساخته شد. تغییر رمز در اولین ورود الزامی است.", form=True)
+        label = "مدیر کل" if role == "admin" else "کاربر"
+        self.page(201, f"{label} {email} ساخته شد. تغییر رمز در اولین ورود الزامی است.", form=True)
 
 
 def main():

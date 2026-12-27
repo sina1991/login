@@ -142,3 +142,61 @@ class InteractiveTests(unittest.TestCase):
                 user_web.change_account("x.example", email, action, "", "hpr")
                 user_web.Handler.session_check(handler)
                 handler.send_response.assert_called_with(expected)
+
+    def test_dashboard_access_grant_and_revocation_in_existing_session(self):
+        handler = Mock()
+        handler.headers = {"Cookie": "same-session", "X-30NA-Route": "/linux-mt5/api/status"}
+        handler.server.operator = "owner@x.example"
+        email = "guest@x.example"
+        response = Mock(status=202)
+        response.getheader.side_effect = lambda key: email if key.endswith("Email") else "guest-subject"
+        with patch("user_web.projects", return_value={"linux-mt5": "Dashboard", "hpr": "HPR"}), \
+                patch("user_web.read_settings", return_value={"MT5_LOGIN_SUBJECT": "private-binding"}), \
+                patch("user_web.lookup", return_value={"id": "abc", "enabled": True, "emailVerified": True}), \
+                patch("http.client.HTTPConnection") as proxy:
+            proxy.return_value.getresponse.return_value = response
+            user_web.Handler.session_check(handler)
+            handler.send_response.assert_called_with(403)
+            user_web.change_account("x.example", email, "full", "")
+            user_web.Handler.session_check(handler)
+            handler.send_response.assert_called_with(202)
+            handler.send_header.assert_any_call("X-30NA-Dashboard-Binding", "private-binding")
+            handler.send_header.assert_any_call("X-Auth-Request-User", "guest-subject")
+            user_web.change_account("x.example", email, "limited", "")
+            self.assertFalse(user_web.project_allowed(email, handler.server.operator, "hpr"))
+            user_web.Handler.session_check(handler)
+            handler.send_response.assert_called_with(403)
+            user_web.change_account("x.example", email, "allow", "", "linux-mt5")
+            user_web.Handler.session_check(handler)
+            handler.send_response.assert_called_with(202)
+            user_web.change_account("x.example", email, "deny", "", "linux-mt5")
+            user_web.Handler.session_check(handler)
+            handler.send_response.assert_called_with(403)
+
+    def test_create_general_admin_from_browser(self):
+        server = HTTPServer(("127.0.0.1", 0), user_web.Handler)
+        server.operator = "owner@x.example"
+        server.domain = server.allowed = "x.example"
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        delegated = "delegated@x.example"
+        with patch("user_web.read_settings", return_value={}), patch("user_web.create_user"):
+            client = HTTPConnection(*server.server_address, timeout=3)
+            client.request("POST", user_web.PATH, urlencode({
+                "csrf": user_web.TOKEN, "role": "admin", "verified": "yes",
+                "email": delegated, "password": "test-password"}),
+                {"Origin": "https://x.example", "X-30NA-Owner-Email": server.operator,
+                 "Content-Type": "application/x-www-form-urlencoded"})
+            response = client.getresponse()
+            self.assertEqual(response.status, 201)
+            self.assertNotIn(b"test-password", response.read())
+            client.close()
+        client = HTTPConnection(*server.server_address, timeout=3)
+        client.request("GET", user_web.PATH, headers={"X-30NA-Owner-Email": delegated})
+        response = client.getresponse()
+        self.assertEqual(response.status, 200)
+        response.read()
+        client.close()

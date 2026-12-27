@@ -180,12 +180,14 @@ for page in "$work/rendered/"*.html; do
     install -m 0644 "$page" "$state/web/${page##*/}.new"
     mv -fT "$state/web/${page##*/}.new" "$state/web/${page##*/}"
 done
-if [[ -f $private/interactive ]]; then
-    install -d -m 0700 /usr/local/lib/30na-login
-    install -m 0600 user_web.py user_admin.py gateway.py bootstrap.py registry.py /usr/local/lib/30na-login/
-    install -m 0644 deployment/30na-user-management.{socket,service} /etc/systemd/system/
-    systemctl daemon-reload
-    systemctl enable --now 30na-user-management.socket
+# The generated auth subrequest uses this socket before the public readiness probe.
+install -d -m 0700 /usr/local/lib/30na-login
+install -m 0600 user_web.py user_admin.py gateway.py bootstrap.py registry.py /usr/local/lib/30na-login/
+install -m 0644 deployment/30na-user-management.{socket,service} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now 30na-user-management.socket
+if systemctl is-active --quiet 30na-user-management.service; then
+    systemctl restart 30na-user-management.service
 fi
 cat "$work/http.conf" "$work/rendered/nginx.conf" >"$work/final.conf"
 apply_site "$work/final.conf"

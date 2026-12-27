@@ -49,3 +49,12 @@ class UserSlotTests(unittest.TestCase):
             self.assertEqual(code, 201)
             self.assertNotIn(b"1234", body)
             create.assert_called_once_with("example.test", {}, "new@example.test", "1234")
+
+    def test_legacy_dashboard_upgrade_keeps_other_routes(self):
+        from gateway import AUTH_PROXY, HPR_ROUTES, LEGACY_AUTH_PROXY, LEGACY_MT5_BINDING, MT5_BINDING, MT5_ROUTES
+
+        original = render_nginx("example.test", HPR_ROUTES + MT5_ROUTES, local_issuer=True)
+        old_site = original.replace(AUTH_PROXY, LEGACY_AUTH_PROXY).replace(MT5_BINDING, LEGACY_MT5_BINDING)
+        old_site = old_site.replace("        proxy_set_header X-30NA-Route $request_uri;\n", "")
+        portal = "<ul>" + USER_MANAGEMENT_LINK + "<li>Existing app</li></ul>"
+        self.assertEqual(patch_slot(old_site, portal), (original, portal))

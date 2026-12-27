@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 
 from gateway import hostname
 from register_eurusd_test import atomic_write, check_status
@@ -34,6 +35,27 @@ def signin_route(text, remove=False):
     return old.once(text, ANCHOR, SIGNIN+ANCHOR)
 
 
+def probe_signin(domain, remove=False):
+    # nginx reload is asynchronous; an old worker can return the previous
+    # status before the new configuration has taken effect.
+    if not remove:
+        active = subprocess.check_output(['nginx','-T'], stderr=subprocess.DEVNULL, text=True)
+        old.need(active.count(SIGNIN.strip())==1,
+                 'Sign-in route not present exactly once in active Nginx config')
+    deadline = time.monotonic() + 20
+    options = ('--noproxy','*','--resolve',f'{domain}:443:127.0.0.1')
+    while True:
+        try:
+            if not remove:
+                check_status('https://'+domain+'/oauth2/sign_in','302',*options)
+            check_status('https://'+domain+'/projects/','302',*options)
+            return
+        except (RuntimeError, subprocess.CalledProcessError):
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.5)
+
+
 def fix_signin(domain, remove=False):
     saved = old.STATE/'after'
     for path in (old.SITE, saved):
@@ -48,9 +70,7 @@ def fix_signin(domain, remove=False):
     try:
         atomic_write(old.SITE, updated)
         old.reload_nginx()
-        if not remove:
-            check_status('https://'+domain+'/oauth2/sign_in','302','--resolve',f'{domain}:443:127.0.0.1')
-        check_status('https://'+domain+'/projects/','302','--resolve',f'{domain}:443:127.0.0.1')
+        probe_signin(domain, remove)
         atomic_write(saved, updated)
     except Exception:
         atomic_write(old.SITE, original)
@@ -75,7 +95,10 @@ def authorized_subject(domain, email):
     # Require its immutable Keycloak ID to match the pinned actor before using
     # another ID from the same realm: never guess a subject from email/name.
     old.need(owner_record['id']==owner, 'Owner subject / Keycloak ID mismatch; stop for verified browser review')
-    email=account_email(email,owner_email.rpartition('@')[2])
+    try:
+        email=account_email(email,owner_email.rpartition('@')[2])
+    except argparse.ArgumentTypeError:
+        raise ValueError('Invalid username/email; use the complete configured email address') from None
     old.need(email!=owner_email, 'Owner already has access')
     old.need(flag(email,'admin').is_file() and not flag(email,'disabled').exists(),
              'Selected user is not an enabled Shared Login administrator')
@@ -99,7 +122,7 @@ def verify_review(sha):
              'Exact account delegation review is not installed')
 
 
-def update_grant(domain, sha, revoke=False):
+def update_grant(domain, sha, revoke=False, email=None):
     verify_review(sha)
     old.trusted(GRANT.parent)
     old.idle()
@@ -112,7 +135,7 @@ def update_grant(domain, sha, revoke=False):
     if revoke:
         target=None
     else:
-        email=input('Enter the new full administrator username or email: ').strip()
+        email=(email if email is not None else input('Enter the new full administrator username or email: ')).strip()
         actor=authorized_subject(domain,email)
         target=grant_bytes(actor)
         if previous is not None and previous!=target:
@@ -186,6 +209,7 @@ def main():
     parser.add_argument('action',choices=['fix-signin','restore-signin','grant','revoke','diagnose'])
     parser.add_argument('domain',type=hostname)
     parser.add_argument('--sha')
+    parser.add_argument('--email', help='Exact delegated administrator email (grant only)')
     a=parser.parse_args()
     old.need(os.geteuid()==0,'Root required')
     os.environ['PATH']='/usr/sbin:/usr/bin:/sbin:/bin'
@@ -194,7 +218,8 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX)
         if a.action in ('grant','revoke'):
             old.need(a.sha and re.fullmatch(r'[0-9a-f]{40}',a.sha),'Pinned Linux-MT5 SHA required')
-            update_grant(a.domain,a.sha,a.action=='revoke')
+            old.need(a.action=='grant' or a.email is None, '--email is only valid for grant')
+            update_grant(a.domain,a.sha,a.action=='revoke',a.email)
         elif a.action=='diagnose':
             diagnose(a.domain)
         else:

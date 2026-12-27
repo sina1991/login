@@ -1,6 +1,6 @@
 from unittest import TestCase
 from unittest.mock import patch
-from repair_013_auth import ANCHOR, SIGNIN, signin_route, grant_bytes, authorized_subject, log_categories
+from repair_013_auth import ANCHOR, SIGNIN, signin_route, grant_bytes, authorized_subject, log_categories, probe_signin
 
 
 class Repair013(TestCase):
@@ -32,3 +32,19 @@ class Repair013(TestCase):
         flag.return_value.is_file.return_value=True
         flag.return_value.exists.return_value=False
         self.assertEqual(authorized_subject('x.example','new'),'new-id')
+
+    @patch('repair_013_auth.time.sleep')
+    @patch('repair_013_auth.check_status')
+    @patch('repair_013_auth.subprocess.check_output')
+    def test_old_worker_404_retried(self, active, status, sleep):
+        active.return_value=SIGNIN
+        status.side_effect=[RuntimeError('old worker 404'), None, None]
+        probe_signin('x.example')
+        self.assertEqual(status.call_count,3)
+        sleep.assert_called_once_with(0.5)
+        self.assertIn('--noproxy',status.call_args.args)
+
+    @patch('repair_013_auth.subprocess.check_output',return_value='no route')
+    def test_inactive_gateway_rejected(self, config):
+        with self.assertRaises(ValueError):
+            probe_signin('x.example')

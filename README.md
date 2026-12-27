@@ -2,6 +2,7 @@
 
 | کار | راهنما |
 |---|---|
+| نامزد جدید رابط عملیاتی | [27-15 Review](docs/REVIEW-27-15.md) |
 | نصب محلی Keycloak | [نصب روی Ubuntu](docs/local-install-fa.md) |
 | کاربران و مجوز پروژه‌ها | [Projects](docs/PROJECTS-FA.md) |
 | بررسی موقت دو پروفایل 27-13 | [27-11 TEMP](docs/TEMP-27-11.md) |

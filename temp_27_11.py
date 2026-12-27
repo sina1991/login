@@ -62,6 +62,11 @@ def shell(src):
 
 
 def gateway(site, domain, owner):
+    prefix, tls = style_portal.split_gateway(site, domain)
+    return prefix + gateway_tls(tls, domain, owner)
+
+
+def gateway_tls(site, domain, owner):
     need(site.count(f'server_name {domain};') == 1 and f'proxy_pass {AUTH_PROXY};' in site
          and 'proxy_set_header X-30NA-Route $request_uri;' in site
          and 'location = /user-management/ {' in site, 'Existing authenticated local portal required')

@@ -1,21 +1,14 @@
 # ورود مشترک 30nA
 
-[نصب تعاملی با کاربر واحد mt5-linux و انتخاب پروژه‌ها](docs/PROJECTS-FA.md)
+| کار | راهنما |
+|---|---|
+| نصب محلی Keycloak | [نصب روی Ubuntu](docs/local-install-fa.md) |
+| کاربران و مجوز پروژه‌ها | [Projects](docs/PROJECTS-FA.md) |
+| ظاهر ورود و پروژه‌ها | [Old Style UI Light](docs/STYLE.md) |
+| اتصال Linux-MT5 | [استقرار افزایشی](docs/DEPLOY-MT5.md) |
+| اسلات آزمایشی و بازگشت | [27-13](docs/MT5-PREVIEW-27-13.md) |
 
-[راهنمای کاربران، اسلات‌ها و اتصال پروژه‌ها](docs/PROJECTS-FA.md)
-
-**Cold-start progress:** the installer displays milestones and bounded Keycloak realm readiness attempts. The exact issuer must match before the portal is published; on timeout the database and credentials are retained. See [Linux-MT5 deployment](docs/DEPLOY-MT5.md).
-
-[راهنمای اتصال Linux-MT5](docs/linux-mt5.md) · شاخه یکپارچه develop/linux-mt5
-## نصب آزمایشی ارائه‌دهندهٔ محلی
-
-[راهنمای نصب Keycloak، HTTPS و HPR روی Ubuntu](docs/local-install-fa.md) را ببینید.
-بخش زیر روش استفاده از ارائه‌دهندهٔ OIDC موجود را توضیح می‌دهد.
-
-این پیش‌نمایش، یک ورودی HTTPS برای پنل پروژه‌ها و HPR می‌سازد. OAuth2 Proxy
-ورود را به یک ارائه‌دهندهٔ OpenID Connect موجود مانند Keycloak واگذار
-می‌کند. Nginx قبل از نمایش پنل، صفحهٔ HPR یا پاسخ API نشست را بررسی
-می‌کند. HPR روی `127.0.0.1:18080` اجرا می‌شود.
+## ارائه‌دهندهٔ هویت خارجی
 
 ## پیش‌نیازهای محیط آزمایشی
 
